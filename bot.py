@@ -53,16 +53,8 @@ DISCOUNT_CODES = {
 }
 
 # وضعیت موقت ادمین برای ارسال فایل پس از تایید رسید
-# ساختار: {str(admin_id): {"target_user_id": "...", "order_id": "...", "draft": ...}}
-admin_pending_delivery = {}
-
-# وضعیت موقت ادمین برای آپدیت حجم مصرف‌شده یک سرویس خاص
 # ساختار: {str(admin_id): {"target_user_id": "...", "order_id": "..."}}
-admin_pending_usage = {}
-
-# وضعیت موقت ادمین برای افزودن حجم یا تمدید روز یک سرویس خاص
-# ساختار: {str(admin_id): {"target_user_id": "...", "order_id": "...", "action": "add_gb" | "extend_days"}}
-admin_pending_modify = {}
+admin_pending_delivery = {}
 
 
 def load_data():
@@ -83,8 +75,8 @@ def ensure_user_schema(data, user_id):
   u = data[user_id]
   u.setdefault('invites', 0)
   u.setdefault('waiting_for_code', False)
-  u.setdefault('state', None)  # waiting_custom_name | waiting_discount | waiting_receipt | admin_waiting_lookup_uid
-  u.setdefault('draft_order', None)
+  u.setdefault('state', None)  # waiting_custom_name | waiting_discount | waiting_receipt
+  u.setdefault('draft_order', None)  # {"plan_key": ..., "config_name": ..., "discount_code": ..., "final_price": ...}
   u.setdefault('services', [])
   return u
 
@@ -169,10 +161,7 @@ def main_menu(user_id):
       KeyboardButton('🔄 بروزرسانی منو'),
   )
   if user_id == ADMIN_ID:
-    markup.add(
-        KeyboardButton('🛠️ مدیریت سرویس‌های کاربران (ادمین)'),
-        KeyboardButton('📊 اطلاعات و آمار ربات (ادمین)'),
-    )
+    markup.add(KeyboardButton('📊 اطلاعات و آمار ربات (ادمین)'))
   return markup
 
 
@@ -200,9 +189,7 @@ def amnezia_plans_markup():
             callback_data=f'select_plan:{key}',
         )
     )
-  markup.add(
-      InlineKeyboardButton('🔙 برگشت', callback_data='back_to_gaming_entry')
-  )
+  markup.add(InlineKeyboardButton('🔙 برگشت', callback_data='back_to_gaming_entry'))
   return markup
 
 
@@ -262,9 +249,7 @@ def send_confirm_screen(chat_id, user_data, message_id=None, edit=False):
   plan = PLANS[draft['plan_key']]
   final_price = draft['final_price']
   cfg_display = (
-      '🎲 رندوم'
-      if draft.get('is_random')
-      else draft.get('config_name', '🎲 رندوم')
+      '🎲 رندوم' if draft.get('is_random') else draft.get('config_name', '🎲 رندوم')
   )
   discount_line = ''
   if draft.get('discount_code'):
@@ -277,8 +262,7 @@ def send_confirm_screen(chat_id, user_data, message_id=None, edit=False):
       f'🪪 نام کانفیگ: {cfg_display}{discount_line}\n'
       f'💰 مبلغ قابل پرداخت: {format_toman(final_price)}\n'
       f'⚠️ کسری موجودی: {format_toman(final_price)}\n'
-      '👇 با «پرداخت» همین کسری را کارت به کارت کنید؛ بعد از تایید رسید، با یک'
-      ' دکمه خریدتان تمام می‌شود.\n\n'
+      '👇 با «پرداخت» همین کسری را کارت به کارت کنید؛ بعد از تایید رسید، با یک دکمه خریدتان تمام می‌شود.\n\n'
       '✅ با تایید، سرویس فوری ساخته و تحویل داده می‌شود.'
   )
   markup = confirm_purchase_markup(final_price)
@@ -309,9 +293,7 @@ def send_card_payment_screen(chat_id, user_data, message_id=None, edit=False):
       f'👤 به نام: {CARD_HOLDER}\n\n'
       '۱. شماره کارت و مبلغ را با دکمه‌های زیر کپی کنید.\n'
       '۲. دقیقاً همین مبلغ را واریز کنید.\n'
-      '۳. دکمه‌ی ارسال رسید را بزنید و عکس رسید را بفرستید؛ بعد از تایید'
-      ' مدیریت، از شما می‌پرسیم خرید نهایی شود و با یک دکمه سرویس‌تان تحویل'
-      ' داده می‌شود.'
+      '۳. دکمه‌ی ارسال رسید را بزنید و عکس رسید را بفرستید؛ بعد از تایید مدیریت، از شما می‌پرسیم خرید نهایی شود و با یک دکمه سرویس‌تان تحویل داده می‌شود.'
   )
   markup = card_payment_markup()
   if edit and message_id:
@@ -341,98 +323,17 @@ def render_my_services_text(user_data):
       rem_days = srv.get('days', 30)
       status = '🟢 فعال'
 
-    total_gb = float(srv.get('total_gb', 0))
-    used_gb = float(srv.get('used_gb', 0))
+    total_gb = srv.get('total_gb', 0)
+    used_gb = srv.get('used_gb', 0)
     rem_gb = max(0.0, round(total_gb - used_gb, 2))
 
     lines.append(
         f"{idx}. {srv.get('plan_title', 'سرویس گیمینگ')} | {status}\n"
         f"   🪪 نام کانفیگ: {srv.get('config_name', '-')}\n"
-        f'   📊 حجم مصرف‌شده: {used_gb} گیگ\n'
         f'   📦 حجم باقیمانده: {rem_gb} از {total_gb} گیگ\n'
         f'   ⏳ زمان باقیمانده: {rem_days} روز'
     )
   return '\n\n'.join(lines)
-
-
-def send_admin_user_services(chat_id, data, target_uid, message_id=None, edit=False):
-  target_u = ensure_user_schema(data, str(target_uid))
-  services = target_u.get('services', [])
-  now = datetime.now()
-
-  if not services:
-    text = f'📭 کاربر `{target_uid}` هیچ سرویس ثبت‌شده‌ای ندارد.'
-    markup = InlineKeyboardMarkup()
-    markup.add(
-        InlineKeyboardButton(
-            '🔍 جستجوی کاربر دیگر', callback_data='adm_srv_search'
-        )
-    )
-  else:
-    lines = [f'🛠️ مدیریت سرویس‌های کاربر `{target_uid}`:\n']
-    markup = InlineKeyboardMarkup(row_width=2)
-    for idx, srv in enumerate(services, start=1):
-      oid = srv.get('order_id', f'idx_{idx-1}')
-      try:
-        exp_dt = datetime.fromisoformat(srv['expires_at'])
-        rem_days = max(0, (exp_dt - now).days)
-        status = '🟢 فعال' if now < exp_dt else '🔴 منقضی'
-      except Exception:
-        rem_days = srv.get('days', 30)
-        status = '🟢 فعال'
-
-      total_gb = float(srv.get('total_gb', 0))
-      used_gb = float(srv.get('used_gb', 0))
-      rem_gb = max(0.0, round(total_gb - used_gb, 2))
-
-      lines.append(
-          f"{idx}) {srv.get('plan_title', 'سرویس')} | {status}\n"
-          f"   🆔 کد: `{oid}` | 🪪 نام: `{srv.get('config_name', '-')}`\n"
-          f'   📊 مصرف‌شده: {used_gb} گیگ | 📦 باقیمانده: {rem_gb}/{total_gb} گیگ | ⏳ {rem_days} روز'
-      )
-      markup.add(
-          InlineKeyboardButton(
-              f'📊 آپدیت مصرف #{idx}',
-              callback_data=f'adm_set_used:{target_uid}:{oid}',
-          ),
-          InlineKeyboardButton(
-              f'➕ افزایش حجم #{idx}',
-              callback_data=f'adm_add_gb:{target_uid}:{oid}',
-          ),
-      )
-      markup.add(
-          InlineKeyboardButton(
-              f'⏳ تمدید روز #{idx}',
-              callback_data=f'adm_ext_days:{target_uid}:{oid}',
-          ),
-          InlineKeyboardButton(
-              f'🗑️ حذف #{idx}',
-              callback_data=f'adm_del_srv:{target_uid}:{oid}',
-          ),
-      )
-    markup.add(
-        InlineKeyboardButton(
-            '🔄 بروزرسانی لیست', callback_data=f'adm_refresh_srv:{target_uid}'
-        ),
-        InlineKeyboardButton(
-            '🔍 کاربر دیگر', callback_data='adm_srv_search'
-        ),
-    )
-    text = '\n\n'.join(lines)
-
-  if edit and message_id:
-    try:
-      bot.edit_message_text(
-          text,
-          chat_id=chat_id,
-          message_id=message_id,
-          parse_mode='Markdown',
-          reply_markup=markup,
-      )
-      return
-    except Exception:
-      pass
-  bot.send_message(chat_id, text, parse_mode='Markdown', reply_markup=markup)
 
 
 @bot.message_handler(commands=['start'])
@@ -503,26 +404,7 @@ def callback_check_join(call):
 
 
 @bot.callback_query_handler(
-    func=lambda call: call.data.startswith((
-        'amz_',
-        'select_plan:',
-        'cfg_',
-        'apply_discount',
-        'pay_card',
-        'copy_',
-        'send_receipt',
-        'cancel_order',
-        'back_to_',
-        'my_services',
-        'admin_approve:',
-        'admin_reject:',
-        'adm_set_used:',
-        'adm_add_gb:',
-        'adm_ext_days:',
-        'adm_del_srv:',
-        'adm_refresh_srv:',
-        'adm_srv_search',
-    ))
+    func=lambda call: call.data.startswith(('amz_', 'select_plan:', 'cfg_', 'apply_discount', 'pay_card', 'copy_', 'send_receipt', 'cancel_order', 'back_to_', 'my_services', 'admin_approve:', 'admin_reject:'))
 )
 def handle_gaming_callbacks(call):
   numeric_user_id = call.from_user.id
@@ -539,103 +421,6 @@ def handle_gaming_callbacks(call):
   data = load_data()
   u = ensure_user_schema(data, user_id)
   cb = call.data
-
-  # مدیریت سرویس‌های کاربران توسط ادمین
-  if cb.startswith((
-      'adm_set_used:',
-      'adm_add_gb:',
-      'adm_ext_days:',
-      'adm_del_srv:',
-      'adm_refresh_srv:',
-      'adm_srv_search',
-  )):
-    if numeric_user_id != ADMIN_ID:
-      bot.answer_callback_query(call.id, '❌ دسترسی ندارید.', show_alert=True)
-      return
-
-    if cb == 'adm_srv_search':
-      u['state'] = 'admin_waiting_lookup_uid'
-      save_data(data)
-      bot.answer_callback_query(call.id)
-      bot.send_message(
-          chat_id,
-          '🔍 شناسه عددی (User ID) کاربر مورد نظر را ارسال کنید:',
-      )
-      return
-
-    if cb.startswith('adm_refresh_srv:'):
-      target_uid = cb.split(':', 1)[1]
-      bot.answer_callback_query(call.id, '🔄 بروزرسانی شد.')
-      send_admin_user_services(
-          chat_id, data, target_uid, message_id=msg_id, edit=True
-      )
-      return
-
-    if cb.startswith('adm_set_used:'):
-      _, target_uid, oid = cb.split(':', 2)
-      admin_pending_usage[str(ADMIN_ID)] = {
-          'target_user_id': target_uid,
-          'order_id': oid,
-      }
-      bot.answer_callback_query(call.id)
-      bot.send_message(
-          chat_id,
-          f'📊 مقدار حجم مصرف‌شده جدید (به گیگابایت، مثلاً `2.5`) را برای سرویس'
-          f' `{oid}` کاربر `{target_uid}` وارد کنید:',
-          parse_mode='Markdown',
-      )
-      return
-
-    if cb.startswith('adm_add_gb:'):
-      _, target_uid, oid = cb.split(':', 2)
-      admin_pending_modify[str(ADMIN_ID)] = {
-          'target_user_id': target_uid,
-          'order_id': oid,
-          'action': 'add_gb',
-      }
-      bot.answer_callback_query(call.id)
-      bot.send_message(
-          chat_id,
-          f'➕ چه مقدار حجم (به گیگابایت، مثلاً `5` یا `2.5`) به سرویس `{oid}`'
-          f' کاربر `{target_uid}` اضافه شود؟',
-          parse_mode='Markdown',
-      )
-      return
-
-    if cb.startswith('adm_ext_days:'):
-      _, target_uid, oid = cb.split(':', 2)
-      admin_pending_modify[str(ADMIN_ID)] = {
-          'target_user_id': target_uid,
-          'order_id': oid,
-          'action': 'extend_days',
-      }
-      bot.answer_callback_query(call.id)
-      bot.send_message(
-          chat_id,
-          f'⏳ چند روز اعتبار به سرویس `{oid}` کاربر `{target_uid}` اضافه شود'
-          ' (مثلاً `30`)؟',
-          parse_mode='Markdown',
-      )
-      return
-
-    if cb.startswith('adm_del_srv:'):
-      _, target_uid, oid = cb.split(':', 2)
-      target_u = ensure_user_schema(data, target_uid)
-      before_len = len(target_u.get('services', []))
-      target_u['services'] = [
-          s for s in target_u.get('services', []) if s.get('order_id') != oid
-      ]
-      save_data(data)
-      if len(target_u['services']) < before_len:
-        bot.answer_callback_query(call.id, '🗑️ سرویس حذف شد.')
-      else:
-        bot.answer_callback_query(
-            call.id, '⚠️ سرویس یافت نشد.', show_alert=True
-        )
-      send_admin_user_services(
-          chat_id, data, target_uid, message_id=msg_id, edit=True
-      )
-      return
 
   # تایید یا رد رسید توسط ادمین
   if cb.startswith('admin_approve:') or cb.startswith('admin_reject:'):
@@ -656,21 +441,17 @@ def handle_gaming_callbacks(call):
       save_data(data)
       bot.answer_callback_query(call.id, '✅ رسید تایید شد!')
       try:
-        bot.edit_message_reply_markup(
-            chat_id=chat_id, message_id=msg_id, reply_markup=None
-        )
+        bot.edit_message_reply_markup(chat_id=chat_id, message_id=msg_id, reply_markup=None)
       except Exception:
         pass
       bot.send_message(
           chat_id,
           f'✅ رسید کاربر `{target_uid}` (سفارش `{order_id}`) تایید شد.\n'
-          '📎 اکنون فایل کانفیگ آمنزیا گیمینگ (یا پیام کانفیگ) را ارسال کنید تا'
-          ' مستقیم برای کاربر فرستاده شود:',
+          '📎 اکنون فایل کانفیگ آمنزیا گیمینگ (یا پیام کانفیگ) را ارسال کنید تا مستقیم برای کاربر فرستاده شود:',
       )
       bot.send_message(
           int(target_uid),
-          '✅ رسید پرداخت شما تایید شد! در حال آماده‌سازی و ارسال فایل کانفیگ'
-          ' شما هستیم...',
+          '✅ رسید پرداخت شما تایید شد! در حال آماده‌سازی و ارسال فایل کانفیگ شما هستیم...',
       )
     else:
       target_u['state'] = None
@@ -678,15 +459,12 @@ def handle_gaming_callbacks(call):
       save_data(data)
       bot.answer_callback_query(call.id, '❌ رسید رد شد.')
       try:
-        bot.edit_message_reply_markup(
-            chat_id=chat_id, message_id=msg_id, reply_markup=None
-        )
+        bot.edit_message_reply_markup(chat_id=chat_id, message_id=msg_id, reply_markup=None)
       except Exception:
         pass
       bot.send_message(
           int(target_uid),
-          '❌ رسید ارسالی شما توسط مدیریت تایید نشد. در صورت نیاز مجدداً از'
-          ' بخش خرید سرویس گیمینگ اقدام کنید.',
+          '❌ رسید ارسالی شما توسط مدیریت تایید نشد. در صورت نیاز مجدداً از بخش خرید سرویس گیمینگ اقدام کنید.',
       )
     return
 
@@ -703,10 +481,7 @@ def handle_gaming_callbacks(call):
     bot.answer_callback_query(call.id)
     try:
       bot.edit_message_text(
-          text,
-          chat_id=chat_id,
-          message_id=msg_id,
-          reply_markup=amnezia_plans_markup(),
+          text, chat_id=chat_id, message_id=msg_id, reply_markup=amnezia_plans_markup()
       )
     except Exception:
       bot.send_message(chat_id, text, reply_markup=amnezia_plans_markup())
@@ -748,10 +523,7 @@ def handle_gaming_callbacks(call):
     bot.answer_callback_query(call.id)
     try:
       bot.edit_message_text(
-          text,
-          chat_id=chat_id,
-          message_id=msg_id,
-          reply_markup=amnezia_plans_markup(),
+          text, chat_id=chat_id, message_id=msg_id, reply_markup=amnezia_plans_markup()
       )
     except Exception:
       bot.send_message(chat_id, text, reply_markup=amnezia_plans_markup())
@@ -784,8 +556,7 @@ def handle_gaming_callbacks(call):
         f"📦 حجم: {plan['gb']} گیگ\n"
         f"⏳ مدت اعتبار: {plan['days']} روز\n"
         f"💰 مبلغ قابل پرداخت: {format_toman(plan['price'])}\n\n"
-        'می‌توانید نام کانفیگ را خودتان مشخص کنید یا اجازه بدهید ربات نام'
-        ' رندوم بسازد.'
+        'می‌توانید نام کانفیگ را خودتان مشخص کنید یا اجازه بدهید ربات نام رندوم بسازد.'
     )
     bot.answer_callback_query(call.id)
     try:
@@ -838,16 +609,13 @@ def handle_gaming_callbacks(call):
     bot.answer_callback_query(call.id)
     bot.send_message(
         chat_id,
-        '✏️ لطفاً نام دلخواه خود را برای کانفیگ (بدون فاصله یا کاراکتر خاص،'
-        ' مثلاً `mani_cod`) ارسال کنید:',
+        '✏️ لطفاً نام دلخواه خود را برای کانفیگ (بدون فاصله یا کاراکتر خاص، مثلاً `mani_cod`) ارسال کنید:',
     )
     return
 
   if cb == 'apply_discount':
     if not u.get('draft_order'):
-      bot.answer_callback_query(
-          call.id, 'ابتدا یک پلن انتخاب کنید.', show_alert=True
-      )
+      bot.answer_callback_query(call.id, 'ابتدا یک پلن انتخاب کنید.', show_alert=True)
       return
     u['state'] = 'waiting_discount'
     save_data(data)
@@ -857,9 +625,7 @@ def handle_gaming_callbacks(call):
 
   if cb == 'pay_card':
     if not u.get('draft_order'):
-      bot.answer_callback_query(
-          call.id, 'ابتدا یک پلن انتخاب کنید.', show_alert=True
-      )
+      bot.answer_callback_query(call.id, 'ابتدا یک پلن انتخاب کنید.', show_alert=True)
       return
     u['state'] = None
     save_data(data)
@@ -868,9 +634,7 @@ def handle_gaming_callbacks(call):
     return
 
   if cb == 'copy_card':
-    bot.answer_callback_query(
-        call.id, f'شماره کارت: {CARD_NUMBER}', show_alert=True
-    )
+    bot.answer_callback_query(call.id, f'شماره کارت: {CARD_NUMBER}', show_alert=True)
     bot.send_message(chat_id, f'`{CARD_NUMBER}`', parse_mode='Markdown')
     return
 
@@ -885,17 +649,14 @@ def handle_gaming_callbacks(call):
 
   if cb == 'send_receipt':
     if not u.get('draft_order'):
-      bot.answer_callback_query(
-          call.id, 'سفارش فعالی یافت نشد.', show_alert=True
-      )
+      bot.answer_callback_query(call.id, 'سفارش فعالی یافت نشد.', show_alert=True)
       return
     u['state'] = 'waiting_receipt'
     save_data(data)
     bot.answer_callback_query(call.id)
     bot.send_message(
         chat_id,
-        '📸 لطفاً عکس رسید کارت‌به‌کارت را همین‌جا ارسال کنید تا توسط مدیریت'
-        ' بررسی شود:',
+        '📸 لطفاً عکس رسید کارت‌به‌کارت را همین‌جا ارسال کنید تا توسط مدیریت بررسی شود:',
     )
     return
 
@@ -914,3 +675,568 @@ def handle_gaming_callbacks(call):
     u['draft_order'] = None
     save_data(data)
     bot.answer_callback_query(call.id, '❌ سفارش لغو شد.')
+    try:
+      bot.edit_message_text(
+          '❌ خرید سرویس لغو شد. در صورت نیاز دوباره از منو اقدام کنید.',
+          chat_id=chat_id,
+          message_id=msg_id,
+      )
+    except Exception:
+      bot.send_message(chat_id, '❌ خرید سرویس لغو شد.')
+    return
+
+
+# دریافت رسید (عکس یا سند) زمانی که کاربر در وضعیت waiting_receipt است
+@bot.message_handler(
+    content_types=['photo', 'document'],
+    func=lambda m: True,
+)
+def handle_receipt_media(message):
+  numeric_user_id = message.from_user.id
+  user_id = str(numeric_user_id)
+  data = load_data()
+  u = ensure_user_schema(data, user_id)
+
+  if u.get('state') != 'waiting_receipt' or not u.get('draft_order'):
+    return
+
+  draft = u['draft_order']
+  plan = PLANS.get(draft['plan_key'])
+  if not plan:
+    return
+
+  order_id = f'ORD{int(datetime.now().timestamp())}{random.randint(10, 99)}'
+  u['state'] = None
+  save_data(data)
+
+  bot.send_message(
+      message.chat.id,
+      '⏳ رسید شما ثبت شد و در حال بررسی توسط مدیریت است. لطفاً منتظر تایید بمانید.',
+      reply_markup=main_menu(numeric_user_id),
+  )
+
+  username_str = (
+      f'@{message.from_user.username}'
+      if message.from_user.username
+      else 'ندارد'
+  )
+  caption = (
+      '🧾 رسید جدید خرید سرویس گیمینگ\n'
+      f'🆔 کد سفارش: `{order_id}`\n'
+      f'👤 کاربر: `{user_id}` ({username_str})\n'
+      f"📦 پلن: {plan['plan_title']}\n"
+      f"🪪 نام کانفیگ: {draft.get('config_name', '🎲 رندوم')}\n"
+      f"💰 مبلغ: {format_toman(draft.get('final_price', plan['price']))}"
+  )
+
+  admin_markup = InlineKeyboardMarkup(row_width=2)
+  admin_markup.add(
+      InlineKeyboardButton(
+          '✅ تایید و ارسال فایل',
+          callback_data=f'admin_approve:{user_id}:{order_id}',
+      ),
+      InlineKeyboardButton(
+          '❌ رد رسید',
+          callback_data=f'admin_reject:{user_id}:{order_id}',
+      ),
+  )
+
+  try:
+    if message.content_type == 'photo':
+      file_id = message.photo[-1].file_id
+      bot.send_photo(
+          ADMIN_ID,
+          file_id,
+          caption=caption,
+          parse_mode='Markdown',
+          reply_markup=admin_markup,
+      )
+    elif message.content_type == 'document':
+      file_id = message.document.file_id
+      bot.send_document(
+          ADMIN_ID,
+          file_id,
+          caption=caption,
+          parse_mode='Markdown',
+          reply_markup=admin_markup,
+      )
+  except Exception:
+    pass
+
+
+# دریافت فایل یا متن کانفیگ از ادمین پس از تایید رسید
+@bot.message_handler(
+    content_types=['document', 'photo', 'text'],
+    func=lambda m: str(m.from_user.id) == str(ADMIN_ID)
+    and str(m.from_user.id) in admin_pending_delivery,
+)
+def handle_admin_deliver_config(message):
+  admin_key = str(ADMIN_ID)
+  pending = admin_pending_delivery.pop(admin_key, None)
+  if not pending:
+    return
+
+  target_uid = pending['target_user_id']
+  order_id = pending['order_id']
+  draft = pending.get('draft') or {}
+  plan = PLANS.get(draft.get('plan_key', '5g'), PLANS['5g'])
+
+  data = load_data()
+  target_u = ensure_user_schema(data, target_uid)
+
+  now = datetime.now()
+  expires_at = (now + timedelta(days=plan['days'])).isoformat()
+  cfg_name = draft.get('config_name') or generate_random_config_name()
+
+  target_u['services'].append({
+      'order_id': order_id,
+      'plan_key': draft.get('plan_key', '5g'),
+      'plan_title': plan['plan_title'],
+      'config_name': cfg_name,
+      'total_gb': plan['gb'],
+      'used_gb': 0.0,
+      'days': plan['days'],
+      'created_at': now.isoformat(),
+      'expires_at': expires_at,
+  })
+  target_u['draft_order'] = None
+  save_data(data)
+
+  try:
+    bot.send_message(
+        int(target_uid),
+        '✅ خرید شما تایید شد! سرویس آمنزیا وایرگارد شما فعال گردید و فایل کانفیگ در ادامه ارسال می‌شود:\n'
+        f'🪪 نام کانفیگ: `{cfg_name}`\n'
+        f"📦 حجم: {plan['gb']} گیگ\n"
+        f"⏳ مدت اعتبار: {plan['days']} روز",
+        parse_mode='Markdown',
+    )
+    if message.content_type == 'document':
+      bot.send_document(
+          int(target_uid),
+          message.document.file_id,
+          caption=f'🎁 فایل کانفیگ AmneziaWG ({cfg_name})',
+      )
+    elif message.content_type == 'photo':
+      bot.send_photo(
+          int(target_uid),
+          message.photo[-1].file_id,
+          caption=f'🎁 کانفیگ AmneziaWG ({cfg_name})',
+      )
+    else:
+      bot.send_message(
+          int(target_uid),
+          f'🎁 کانفیگ AmneziaWG ({cfg_name}):\n\n`{message.text}`',
+          parse_mode='Markdown',
+      )
+    bot.send_message(
+        ADMIN_ID,
+        f'✅ فایل/کانفیگ با موفقیت برای کاربر `{target_uid}` ارسال و سرویس در «سرویس‌های من» ثبت شد.',
+        parse_mode='Markdown',
+    )
+  except Exception as e:
+    bot.send_message(ADMIN_ID, f'⚠️ خطا در ارسال فایل به کاربر: {e}')
+
+
+@bot.message_handler(func=lambda message: True)
+def handle(message):
+  user_id = str(message.from_user.id)
+  numeric_user_id = message.from_user.id
+  text = message.text or ''
+
+  data = load_data()
+  u = ensure_user_schema(data, user_id)
+  save_data(data)
+
+  if not check_membership(numeric_user_id):
+    bot.send_message(
+        message.chat.id,
+        '⚠️ برای استفاده از ربات، ابتدا باید در کانال‌های ما عضو شوید!',
+        reply_markup=not_joined_markup(),
+    )
+    return
+
+  current_invites = u.get('invites', 0)
+
+  menu_buttons = [
+      '🔄 بروزرسانی منو',
+      '🔸️خرید اکانت شخصی🔸️',
+      '🔥کد اکانت رایگان🔥',
+      '🎮 خرید سرویس گیمینگ',
+      '🎁 اکانت ۸ فول رایگان🎁',
+      '🎁 اکانت ۳ متیک رایگان🎁',
+      '🎁 اکانت ۱۱ متیک رایگان🎁',
+      '🎁پست تمپلار🎁',
+      '🎁 اکانت ۳۰ فول رایگان🎁',
+      '🎁 اکانت ارتری رایگان🎁',
+      '🔥اکانت 10 فول رایگان🔥',
+      '💥اکانت 20 فول رایگان💥',
+      '🎁 اکانت روزانه 🎁',
+      '🎁 40 فول رایگان',
+      '💥جایزه ویژه💥',
+      '🎁اکانت خام 117🎁',
+      '🎁 اکانت KRM 🎁',
+      '🎁پست اکانت krm حرفه ای🎁',
+      '🎁پست اکانت m4🎁',
+      '🎁 پست سایرن رایگان',
+      '🎁 پست گوست متیک رایگان🎁',
+      '🎁پست اکانت مهندسی🎁',
+      '🎁پست اکانت kilo🎁',
+      '🎁اکانت مهندسی خفن🎁',
+      '🎁اکانت by خام🎁',
+      '🎁 اکانت ۸۰ میلیونی رایگان🎁',
+      '🎁 ردیم کد کالاف',
+      '📊 لینک دعوت (رفرال)',
+      '🌐 DNS اختصاصی رایگان',
+      '📢 کانال تلگرام',
+      '📸 پیج اینستاگرام',
+      '📊 اطلاعات و آمار ربات (ادمین)',
+  ]
+
+  # اگر کاربر در حال وارد کردن نام دلخواه کانفیگ است
+  if u.get('state') == 'waiting_custom_name' and text not in menu_buttons:
+    clean_name = text.strip()
+    if len(clean_name) < 2 or len(clean_name) > 32:
+      bot.send_message(
+          message.chat.id,
+          '⚠️ نام کانفیگ باید بین ۲ تا ۳۲ کاراکتر باشد. لطفاً دوباره ارسال کنید:',
+      )
+      return
+    if u.get('draft_order'):
+      u['draft_order']['config_name'] = clean_name
+      u['draft_order']['is_random'] = False
+    u['state'] = None
+    save_data(data)
+    send_confirm_screen(message.chat.id, u)
+    return
+
+  # اگر کاربر در حال وارد کردن کد تخفیف است
+  if u.get('state') == 'waiting_discount' and text not in menu_buttons:
+    code = text.strip().upper()
+    draft = u.get('draft_order')
+    if draft and draft['plan_key'] in PLANS:
+      base_price = PLANS[draft['plan_key']]['price']
+      if code in DISCOUNT_CODES:
+        disc = DISCOUNT_CODES[code]
+        if disc['type'] == 'percent':
+          final_price = max(
+              0, int(base_price * (100 - disc['value']) / 100)
+          )
+        else:
+          final_price = max(0, int(base_price - disc['value']))
+        draft['discount_code'] = code
+        draft['final_price'] = final_price
+        u['state'] = None
+        save_data(data)
+        bot.send_message(
+            message.chat.id,
+            f'✅ کد تخفیف `{code}` اعمال شد!',
+            parse_mode='Markdown',
+        )
+        send_confirm_screen(message.chat.id, u)
+      else:
+        bot.send_message(
+            message.chat.id,
+            '❌ کد تخفیف وارد شده معتبر نیست. یک کد صحیح بفرستید یا از دکمه‌های زیر استفاده کنید:',
+            reply_markup=confirm_purchase_markup(draft['final_price']),
+        )
+    return
+
+  # اگر کاربر منتظر ارسال عکس رسید است ولی متن فرستاده
+  if u.get('state') == 'waiting_receipt' and text not in menu_buttons:
+    bot.send_message(
+        message.chat.id,
+        '⚠️ لطفاً عکس رسید پرداخت را ارسال کنید (نه متن).',
+    )
+    return
+
+  if u.get('waiting_for_code', False):
+    if text not in menu_buttons:
+      u['waiting_for_code'] = False
+      save_data(data)
+
+      if text.strip() == 'manifree46':
+        bot.send_message(
+            message.chat.id,
+            '🎁 اطلاعات اکانت رایگان شما:\n\nnaruto-@gmail.com\ntauro2130',
+            reply_markup=main_menu(numeric_user_id),
+        )
+      else:
+        bot.send_message(
+            message.chat.id,
+            '❌ کد وارد شده نامعتبر یا اشتباه است!',
+            reply_markup=main_menu(numeric_user_id),
+        )
+      return
+
+  if text == '🎮 خرید سرویس گیمینگ':
+    u['state'] = None
+    save_data(data)
+    bot.send_message(
+        message.chat.id,
+        'آمنزیا وایرگارد | amneziawg  \n'
+        '⬅جدیدترین پروتکل گیمینگ , غول گیمینگ جدید\n'
+        'پایداری 100 درصد , کاهش پینگ و پکت لاست\n'
+        'سبک ترین پروتکل , ریجستر خدااا , فول هدشات',
+        reply_markup=gaming_service_entry_markup(),
+    )
+
+  elif text == '🔄 بروزرسانی منو':
+    u['waiting_for_code'] = False
+    u['state'] = None
+    save_data(data)
+    bot.send_message(
+        message.chat.id,
+        '✅ منوی شما با موفقیت بروزرسانی شد و آخرین تغییرات اعمال گردید:',
+        reply_markup=main_menu(numeric_user_id),
+    )
+
+  elif text == '🔥کد اکانت رایگان🔥':
+    u['waiting_for_code'] = True
+    save_data(data)
+    bot.send_message(
+        message.chat.id,
+        'شما میتوانید کدها را از استوری اینستاگرام و انجام وظایف تحویل بگیرید و'
+        ' اکانت رایگان دریافت کنید. شرایطش هم این است که هر روز استوری‌ها را چک'
+        ' کنید؛ داخل استوری یا دایرکت برایتان کد ارسال می‌شود و با استفاده از'
+        ' این کد می‌توانید از ربات اکانت رایگان تحویل بگیرید. ❗️\n\nلطفاً کد دریافتی'
+        ' خود را ارسال کنید:',
+    )
+
+  elif text == '🔸️خرید اکانت شخصی🔸️':
+    bot.send_message(
+        message.chat.id,
+        'اگر اکانت شخصی میخوایید فقط خودتون روش پلی بدین با هزینه مناسب فقط'
+        ' کافیه تو پی وی بگین تو چه رنج قیمتی اکانت میخوایید.\n@Ssmmssllpp\n\nلطفا'
+        ' قبل هرچیزی قوانین قبل خرید رو با حوصله چک مرور چک کنین📛👇\n'
+        'https://t.me/TRUST1_MANI/31',
+    )
+
+  elif text == '🎁 اکانت ۸ فول رایگان🎁':
+    if current_invites >= 10:
+      bot.send_message(
+          message.chat.id, 'این اکانت قبل شما به برنده اش تعلق گرفته❌️'
+      )
+    else:
+      remaining = 10 - current_invites
+      ref_link = f'https://t.me/{(bot.get_me()).username}?start={user_id}'
+      bot.send_message(
+          message.chat.id,
+          'عشقا این اکانت فقط به یک نفر تعلق میگیره و میتونین با رفرال‌گیری'
+          ' برنده بشین.\n\n⚠️ برای دریافت اکانت ۸ فول رایگان باید ۱۰ نفر را دعوت'
+          f' کنید!\n\n👥 تعداد دعوت‌های فعلی شما: {current_invites}'
+          f' نفر\n❌ تعداد باقی‌مانده: {remaining} نفر\n\n🔗 برای دریافت اکانت،'
+          f' لینک زیر را برای دوستان خود بفرستید:\n{ref_link}',
+      )
+
+  elif text == '🎁پست تمپلار🎁':
+    bot.send_message(
+        message.chat.id,
+        '🎁 اطلاعات اکانت پست تمپلار شما:\n\ncarlos11cod@hotmail.com\ncarlos11cod',
+    )
+
+  elif text == '🎁 اکانت ۱۱ متیک رایگان🎁':
+    bot.send_message(
+        message.chat.id,
+        '❌ این اکانت به برنده اش تعلق گرفته برای دیدن تحویل اکانت هم این لینک'
+        ' رو چک کنین رضایت تحویل 👇\nhttps://t.me/TRUST1_MANI/50\n\nاگر میخوای'
+        ' برنده بعدی تو باشی بزن رو گزینه 🎁 اکانت ۳ متیک رایگان🎁',
+    )
+
+  elif text == '🎁 اکانت ۳ متیک رایگان🎁':
+    bot.send_message(
+        message.chat.id,
+        '❌ این اکانت به برنده اش تعلق گرفته برای دیدن تحویل اکانت هم این لینک'
+        ' رو چک کنین رضایت تحویل 👇\nhttps://t.me/TRUST1_MANI/51\n\nاگر میخوای'
+        ' برنده بعدی تو باشی بزن رو گزینه 🎁 اکانت ۸ فول رایگان🎁',
+    )
+
+  elif text == '🎁 اکانت ۳۰ فول رایگان🎁':
+    bot.send_message(
+        message.chat.id,
+        '❌ این اکانت به برنده اش تعلق گرفته برای دیدن تحویل اکانت هم این لینک'
+        ' رو چک کنین رضایت تحویل 👇\nhttps://t.me/TRUST1_MANI/33\n\nاگر میخوای'
+        ' برنده بعدی تو باشی بزن رو گزینه 🎁 اکانت ۳ متیک رایگان🎁',
+    )
+
+  elif text == '🎁 اکانت ارتری رایگان🎁':
+    bot.send_message(
+        message.chat.id,
+        '❌ این اکانت به برنده اش تعلق گرفته برای دیدن تحویل اکانت هم این لینک'
+        ' رو چک کنین رضایت تحویل 👇\nhttps://t.me/TRUST1_MANI/36\n\nاگر میخوای'
+        ' برنده بعدی تو باشی بزن رو گزینه 🎁 اکانت ۳ متیک رایگان🎁',
+    )
+
+  elif text == '🔥اکانت 10 فول رایگان🔥':
+    bot.send_message(
+        message.chat.id,
+        '❌ این اکانت به برنده اش تعلق گرفته برای دیدن تحویل اکانت هم این لینک'
+        ' رو چک کنین رضایت تحویل 👇\nhttps://t.me/TRUST1_MANI/30\n\nاگر میخوای'
+        ' برنده بعدی تو باشی بزن رو گزینه 🎁 اکانت ۳ متیک رایگان🎁',
+    )
+
+  elif text == '🎁 اکانت روزانه 🎁':
+    bot.send_message(message.chat.id, '❌ این گزینه فعلا خاموش شده است.')
+
+  elif text == '🎁 40 فول رایگان':
+    bot.send_message(
+        message.chat.id,
+        '❌ این اکانت به برنده اش تعلق گرفته برای دیدن تحویل اکانت هم این لینک'
+        ' رو چک کنن چک رضایت تحویل رو چک کنن:\nhttps://t.me/TRUST1_MANI/28\n\nاگر'
+        ' میخوای برنده بعدی تو باشی بزن رو گزینه 🎁 اکانت ۳ متیک رایگان🎁',
+    )
+
+  elif text == '💥اکانت 20 فول رایگان💥':
+    bot.send_message(
+        message.chat.id,
+        '❌ این اکانت به برنده اش تعلق گرفته برای دیدن تحویل اکانت هم این لینک'
+        ' رو چک کنین رضایت تحویل 👇\nhttps://t.me/TRUST1_MANI/29\n\nاگر میخوای'
+        ' برنده بعدی تو باشی بزن رو گزینه 🎁 اکانت ۳ متیک رایگان🎁',
+    )
+
+  elif text == '💥جایزه ویژه💥':
+    bot.send_message(
+        message.chat.id,
+        'برای شرکت در جایزه ویژه لطفا ۳ پست اخر اینستاگرام لایک سیو شیر کنین به'
+        ' 10 نفر هم ارسال کنین اسکرین شات شو به این ایدی زیر ارسال کنین و جایزه'
+        ' تون تحویل بگیرین❤️\n\n🆔 @Ssmmssllpp',
+    )
+
+  elif text == '🎁اکانت خام 117🎁':
+    bot.send_message(
+        message.chat.id,
+        '🎁 اطلاعات اکانت خام 117 شما:\n\nparsa.parsa.92@gmail.com\nparsacallaf92',
+    )
+
+  elif text == '🎁 اکانت KRM 🎁':
+    bot.send_message(
+        message.chat.id,
+        '🎁 اطلاعات اکانت KRM شما:\n\narashmehrabi138712@gmail.com\nmahdiznj1386\n\n⚠️'
+        ' لطفاً پس از ورود اطلاعات را تغییر دهید.',
+    )
+
+  elif text == '🎁پست اکانت krm حرفه ای🎁':
+    bot.send_message(
+        message.chat.id,
+        'elizeu.lucs0@gmail.com\nDureza@1998',
+    )
+
+  elif text == '🎁پست اکانت m4🎁':
+    bot.send_message(
+        message.chat.id,
+        'prshanrad5@gmail.com\n(D.H.1.AHX)',
+    )
+
+  elif text == '🎁 پست سایرن رایگان':
+    bot.send_message(
+        message.chat.id,
+        '🎁 اطلاعات اکانت پست سایرن رایگان شما:\n\n📧 ایمیل:'
+        ' Giselhrndz@gmail.com\n🔑 پسورد: Liam180420\n\n⚠️ لطفاً پس از ورود'
+        ' اطلاعات را تغییر دهید.',
+    )
+
+  elif text == '🎁 پست گوست متیک رایگان🎁':
+    bot.send_message(
+        message.chat.id,
+        '🎁 اطلاعات اکانت پست گوست متیک رایگان شما:\n\n📧 ایمیل:'
+        ' keyvan.hozouri@yahoo.com\n🔑 پسورد: Kh112288\n\n⚠️ لطفاً پس از ورود'
+        ' اطلاعات را تغییر دهید.',
+    )
+
+  elif text == '🎁پست اکانت مهندسی🎁':
+    bot.send_message(
+        message.chat.id, 'teavatai@gmail.com\nArnoldrmtr01'
+    )
+
+  elif text == '🎁پست اکانت kilo🎁':
+    bot.send_message(
+        message.chat.id, 'wendycastaneda@gmail.com\nwendy1921'
+    )
+
+  elif text == '🎁اکانت مهندسی خفن🎁':
+    bot.send_message(
+        message.chat.id,
+        '🎁 اطلاعات اکانت مهندسی خفن شما:\n\ncatarinaloboo2@gmail.com\n253418873',
+    )
+
+  elif text == '🎁اکانت by خام🎁':
+    bot.send_message(
+        message.chat.id,
+        '🎁 اطلاعات اکانت by خام شما:\n\nfallahail240@gmail.com\n29121356',
+    )
+
+  elif text == '🎁 اکانت ۸۰ میلیونی رایگان🎁':
+    bot.send_message(
+        message.chat.id,
+        '🎁 اطلاعات اکانت ۸۰ میلیونی رایگان شما:\n\n📧 ایمیل:'
+        ' imamirnazari@gmail.com\n🔑 پسورد: meysam2020\n\n⚠️ لطفاً پس از ورود'
+        ' اطلاعات را تغییر دهید.',
+    )
+
+  elif text == '🎁 ردیم کد کالاف':
+    if current_invites >= 1:
+      bot.send_message(
+          message.chat.id,
+          'DCEPZBZKFD\nDCCKZBZNB5\nDCCJZBZN4J\nDCCHZBZR3K\nDCCGZBZNCX\nDBGOZBZD8M\n'
+          'DAVAZBZ9EP\nDAVCZBZA9M\nDAVBZBZX5A\nDBDKZBZQUU\nDBDJZBZAJU\nDAVGZBZRN6\n'
+          'DBVPZBZNDX\nDBVHZBZUF3\nDBVNZBZBQW\nWELOVEMOM\nDCUPZBZ84M\nCTULZBZBXP\n'
+          'CTJQZBZAFS\nCTJNZBZKJ8\nCUAMZBZFCF\n\n⚠️ نکته: اگر موقع زدن بعضی از'
+          ' این کدها ارور داد، یعنی ظرفیت آن کد پر شده یا منقضی شده است؛ چون'
+          ' کدهای اینستاگرام و بازی‌ها ظرفیت محدودی دارند. اول کدهای بالای لیست را'
+          ' تست کنید.',
+      )
+    else:
+      ref_link = f'https://t.me/{(bot.get_me()).username}?start={user_id}'
+      bot.send_message(
+          message.chat.id,
+          f'⚠️ برای دریافت ردیم کدهای کالاف، باید حداقل ۱ نفر را دعوت کرده'
+          f' باشید!\n\n👥 تعداد دعوت‌های فعلی شما: {current_invites} نفر\n❌'
+          f' تعداد باقی‌مانده: ۱ نفر\n\n🔗 لینک دعوت اختصاصی شما:\n{ref_link}',
+      )
+
+  elif text == '📊 لینک دعوت (رفرال)':
+    ref_link = f'https://t.me/{(bot.get_me()).username}?start={user_id}'
+    bot.send_message(
+        message.chat.id,
+        f'📊 وضعیت دعوت‌های شما: {current_invites} نفر\n\n🔗 لینک اختصاصی'
+        f' شما:\n{ref_link}',
+    )
+
+  elif text == '🌐 DNS اختصاصی رایگان':
+    bot.send_message(
+        message.chat.id,
+        '✔️‌Android(🇩🇪👑)\n\n1.1.1.1🟢🟢\n'
+        '                 \n178.20.92.200🟢🟢\n \n2001:6f18:c3a9::ab30❤️🇩🇪'
+        '\n♾\n2001:f083:6d2a::d92f❤️🇩🇪\n\n👑کانال مارو به دوستان خود معرفی'
+        ' کنید',
+    )
+
+  elif text == '📢 کانال تلگرام':
+    bot.send_message(
+        message.chat.id,
+        '📢 کانال‌های ما:\n1️⃣ https://t.me/cod_manii_yt\n2️⃣'
+        ' https://t.me/TRUST1_MANI',
+    )
+
+  elif text == '📸 پیج اینستاگرام':
+    bot.send_message(
+        message.chat.id,
+        '📸 پیج اینستاگرام'
+        ' ما:\nhttps://www.instagram.com/maniiii.yt?igsh=ZWp6ZHdhMjloY2Jh',
+    )
+
+  elif text == '📊 اطلاعات و آمار ربات (ادمین)':
+    if numeric_user_id == ADMIN_ID:
+      total_users = len(data)
+      bot.send_message(
+          message.chat.id,
+          f'📊 آمار ربات:\n\n👥 کل کاربرانی که ربات را استارت کرده‌اند:'
+          f' {total_users} نفر',
+      )
+    else:
+      bot.send_message(message.chat.id, '❌ شما به این بخش دسترسی ندارید.')
+
+
+print('Bot is running perfectly...')
+bot.remove_webhook()
+bot.infinity_polling()
