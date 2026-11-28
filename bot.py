@@ -56,6 +56,49 @@ PLANS = {
     },
 }
 
+FREE_ACCOUNT_BUTTONS = [
+    '🔥کد اکانت رایگان🔥',
+    '🎁 اکانت ۸ فول رایگان🎁',
+    '🎁 اکانت ۳ متیک رایگان🎁',
+    '🎁 اکانت ۱۱ متیک رایگان🎁',
+    '🎁پست تمپلار🎁',
+    '🎁 اکانت ۳۰ فول رایگان🎁',
+    '🎁 اکانت ارتری رایگان🎁',
+    '🔥اکانت 10 فول رایگان🔥',
+    '💥اکانت 20 فول رایگان💥',
+    '🎁 اکانت روزانه 🎁',
+    '🎁 40 فول رایگان',
+    '💥جایزه ویژه💥',
+    '🎁اکانت خام 117🎁',
+    '🎁 اکانت KRM 🎁',
+    '🎁پست اکانت krm حرفه ای🎁',
+    '🎁پست اکانت m4🎁',
+    '🎁 پست سایرن رایگان',
+    '🎁 پست گوست متیک رایگان🎁',
+    '🎁پست اکانت مهندسی🎁',
+    '🎁پست اکانت kilo🎁',
+    '🎁اکانت مهندسی خفن🎁',
+    '🎁اکانت by خام🎁',
+    '🎁 اکانت ۸۰ میلیونی رایگان🎁',
+    '🎁 ردیم کد کالاف',
+]
+
+MAIN_MENU_BUTTONS = [
+    '🎮 خرید سرویس گمینگ 🎮',
+    '🔸️خرید اکانت شخصی🔸️',
+    '🎁 اکانت‌های رایگان 🎁',
+    '🌐 DNS اختصاصی رایگان',
+    '📊 لینک دعوت (رفرال)',
+    '📢 کانال تلگرام',
+    '📸 پیج اینستاگرام',
+    '🔄 بروزرسانی منو',
+    '📊 اطلاعات و آمار ربات (ادمین)',
+]
+
+ALL_MENU_BUTTONS = MAIN_MENU_BUTTONS + FREE_ACCOUNT_BUTTONS + [
+    '🔙 بازگشت به منوی اصلی'
+]
+
 
 def load_data():
   if os.path.exists(DATA_FILE):
@@ -140,45 +183,38 @@ def not_joined_markup():
 
 def main_menu(user_id):
   markup = ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+  # اولویت اول: خرید سرویس گمینگ و خرید اکانت شخصی
   markup.add(
       KeyboardButton('🎮 خرید سرویس گمینگ 🎮'),
       KeyboardButton('🔸️خرید اکانت شخصی🔸️'),
   )
+  # بخش اکانت‌های رایگان یکجا در این دکمه
   markup.add(
-      KeyboardButton('🔥کد اکانت رایگان🔥'),
-      KeyboardButton('🎁 اکانت ۸ فول رایگان🎁'),
+      KeyboardButton('🎁 اکانت‌های رایگان 🎁'),
+  )
+  # سایر گزینه‌های اصلی منو
+  markup.add(
+      KeyboardButton('🌐 DNS اختصاصی رایگان'),
+      KeyboardButton('📊 لینک دعوت (رفرال)'),
   )
   markup.add(
-      KeyboardButton('🎁 اکانت ۳ متیک رایگان🎁'),
-      KeyboardButton('🎁 اکانت ۱۱ متیک رایگان🎁'),
-      KeyboardButton('🎁پست تمپلار🎁'),
-      KeyboardButton('🎁 اکانت ۳۰ فول رایگان🎁'),
-      KeyboardButton('🎁 اکانت ارتری رایگان🎁'),
-      KeyboardButton('🔥اکانت 10 فول رایگان🔥'),
-      KeyboardButton('💥اکانت 20 فول رایگان💥'),
-      KeyboardButton('🎁 اکانت روزانه 🎁'),
-      KeyboardButton('🎁 40 فول رایگان'),
-      KeyboardButton('💥جایزه ویژه💥'),
-      KeyboardButton('🎁اکانت خام 117🎁'),
-      KeyboardButton('🎁 اکانت KRM 🎁'),
-      KeyboardButton('🎁پست اکانت krm حرفه ای🎁'),
-      KeyboardButton('🎁پست اکانت m4🎁'),
-      KeyboardButton('🎁 پست سایرن رایگان'),
-      KeyboardButton('🎁 پست گوست متیک رایگان🎁'),
-      KeyboardButton('🎁پست اکانت مهندسی🎁'),
-      KeyboardButton('🎁پست اکانت kilo🎁'),
-      KeyboardButton('🎁اکانت مهندسی خفن🎁'),
-      KeyboardButton('🎁اکانت by خام🎁'),
-      KeyboardButton('🎁 اکانت ۸۰ میلیونی رایگان🎁'),
-      KeyboardButton('🎁 ردیم کد کالاف'),
-      KeyboardButton('📊 لینک دعوت (رفرال)'),
-      KeyboardButton('🌐 DNS اختصاصی رایگان'),
       KeyboardButton('📢 کانال تلگرام'),
       KeyboardButton('📸 پیج اینستاگرام'),
+  )
+  markup.add(
       KeyboardButton('🔄 بروزرسانی منو'),
   )
   if user_id == ADMIN_ID:
     markup.add(KeyboardButton('📊 اطلاعات و آمار ربات (ادمین)'))
+  return markup
+
+
+def free_accounts_menu():
+  markup = ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+  for i in range(0, len(FREE_ACCOUNT_BUTTONS), 2):
+    chunk = FREE_ACCOUNT_BUTTONS[i : i + 2]
+    markup.add(*[KeyboardButton(label) for label in chunk])
+  markup.add(KeyboardButton('🔙 بازگشت به منوی اصلی'))
   return markup
 
 
@@ -363,11 +399,16 @@ def render_my_services_text(user_services: list):
     rem_days = max(0, rem_delta.days)
     rem_hours = max(0, int(rem_delta.total_seconds() // 3600) % 24)
 
-    status = '🟢 فعال' if (expires_at > now and remaining_gb > 0) else '🔴 منقضی/تمام‌شده'
+    status = (
+        '🟢 فعال'
+        if (expires_at > now and remaining_gb > 0)
+        else '🔴 منقضی/تمام‌شده'
+    )
     lines.append(
         f'{idx}️⃣ <b>{srv.get("plan_title", "سرویس گمینگ")}</b> ({status})\n'
         f'   🪪 نام کانفیگ: <code>{srv.get("config_name", "-")}</code>\n'
-        f'   📊 حجم باقیمانده: <b>{remaining_gb:.2f} گیگ</b> از {total_gb:g} گیگ\n'
+        f'   📊 حجم باقیمانده: <b>{remaining_gb:.2f} گیگ</b> از {total_gb:g}'
+        ' گیگ\n'
         f'   ⏳ زمان باقیمانده: <b>{rem_days} روز و {rem_hours} ساعت</b>\n'
         f'   📅 انقضا: <code>{expires_at.strftime("%Y-%m-%d %H:%M")}</code>\n'
     )
@@ -912,43 +953,8 @@ def handle(message):
 
   current_invites = u.get('invites', 0)
 
-  menu_buttons = [
-      '🎮 خرید سرویس گمینگ 🎮',
-      '🔄 بروزرسانی منو',
-      '🔸️خرید اکانت شخصی🔸️',
-      '🔥کد اکانت رایگان🔥',
-      '🎁 اکانت ۸ فول رایگان🎁',
-      '🎁 اکانت ۳ متیک رایگان🎁',
-      '🎁 اکانت ۱۱ متیک رایگان🎁',
-      '🎁پست تمپلار🎁',
-      '🎁 اکانت ۳۰ فول رایگان🎁',
-      '🎁 اکانت ارتری رایگان🎁',
-      '🔥اکانت 10 فول رایگان🔥',
-      '💥اکانت 20 فول رایگان💥',
-      '🎁 اکانت روزانه 🎁',
-      '🎁 40 فول رایگان',
-      '💥جایزه ویژه💥',
-      '🎁اکانت خام 117🎁',
-      '🎁 اکانت KRM 🎁',
-      '🎁پست اکانت krm حرفه ای🎁',
-      '🎁پست اکانت m4🎁',
-      '🎁 پست سایرن رایگان',
-      '🎁 پست گوست متیک رایگان🎁',
-      '🎁پست اکانت مهندسی🎁',
-      '🎁پست اکانت kilo🎁',
-      '🎁اکانت مهندسی خفن🎁',
-      '🎁اکانت by خام🎁',
-      '🎁 اکانت ۸۰ میلیونی رایگان🎁',
-      '🎁 ردیم کد کالاف',
-      '📊 لینک دعوت (رفرال)',
-      '🌐 DNS اختصاصی رایگان',
-      '📢 کانال تلگرام',
-      '📸 پیج اینستاگرام',
-      '📊 اطلاعات و آمار ربات (ادمین)',
-  ]
-
-  # اگر کاربر روی یکی از دکمه‌های اصلی منو زد، وضعیت‌های متنی قبلی را پاک کن
-  if text in menu_buttons:
+  # اگر کاربر روی یکی از دکمه‌های منو زد، وضعیت‌های متنی قبلی را پاک کن
+  if text in ALL_MENU_BUTTONS:
     u['state'] = None
     save_data(data)
 
@@ -1029,7 +1035,7 @@ def handle(message):
     return
 
   if u.get('waiting_for_code', False):
-    if text not in menu_buttons:
+    if text not in ALL_MENU_BUTTONS:
       u['waiting_for_code'] = False
       save_data(data)
 
@@ -1037,13 +1043,13 @@ def handle(message):
         bot.send_message(
             message.chat.id,
             '🎁 اطلاعات اکانت رایگان شما:\n\nnaruto-@gmail.com\ntauro2130',
-            reply_markup=main_menu(numeric_user_id),
+            reply_markup=free_accounts_menu(),
         )
       else:
         bot.send_message(
             message.chat.id,
             '❌ کد وارد شده نامعتبر یا اشتباه است!',
-            reply_markup=main_menu(numeric_user_id),
+            reply_markup=free_accounts_menu(),
         )
       return
 
@@ -1054,12 +1060,31 @@ def handle(message):
         reply_markup=gaming_entry_markup(),
     )
 
-  elif text == '🔄 بروزرسانی منو':
+  elif text == '🔸️خرید اکانت شخصی🔸️':
+    bot.send_message(
+        message.chat.id,
+        'اگر اکانت شخصی میخوایید فقط خودتون روش پلی بدین با هزینه مناسب فقط'
+        ' کافیه تو پی وی بگین تو چه رنج قیمتی اکانت میخوایید.\n@Ssmmssllpp\n\nلطفا'
+        ' قبل هرچیزی قوانین قبل خرید رو با حوصله چک مرور چک کنین📛👇\n'
+        'https://t.me/TRUST1_MANI/31',
+    )
+
+  elif text == '🎁 اکانت‌های رایگان 🎁':
     u['waiting_for_code'] = False
     save_data(data)
     bot.send_message(
         message.chat.id,
-        '✅ منوی شما با موفقیت بروزرسانی شد و آخرین تغییرات اعمال گردید:',
+        '🎁 <b>بخش اکانت‌های رایگان</b>\n\n'
+        '👇 گزینه مورد نظر خود را از منوی زیر انتخاب کنید:',
+        reply_markup=free_accounts_menu(),
+    )
+
+  elif text == '🔙 بازگشت به منوی اصلی':
+    u['waiting_for_code'] = False
+    save_data(data)
+    bot.send_message(
+        message.chat.id,
+        '🏠 به منوی اصلی بازگشتید:',
         reply_markup=main_menu(numeric_user_id),
     )
 
@@ -1073,15 +1098,6 @@ def handle(message):
         ' کنید؛ داخل استوری یا دایرکت برایتان کد ارسال می‌شود و با استفاده از'
         ' این کد می‌توانید از ربات اکانت رایگان تحویل بگیرید. ❗️\n\nلطفاً کد دریافتی'
         ' خود را ارسال کنید:',
-    )
-
-  elif text == '🔸️خرید اکانت شخصی🔸️':
-    bot.send_message(
-        message.chat.id,
-        'اگر اکانت شخصی میخوایید فقط خودتون روش پلی بدین با هزینه مناسب فقط'
-        ' کافیه تو پی وی بگین تو چه رنج قیمتی اکانت میخوایید.\n@Ssmmssllpp\n\nلطفا'
-        ' قبل هرچیزی قوانین قبل خرید رو با حوصله چک مرور چک کنین📛👇\n'
-        'https://t.me/TRUST1_MANI/31',
     )
 
   elif text == '🎁 اکانت ۸ فول رایگان🎁':
@@ -1295,6 +1311,15 @@ def handle(message):
         message.chat.id,
         '📸 پیج اینستاگرام'
         ' ما:\nhttps://www.instagram.com/maniiii.yt?igsh=ZWp6ZHdhMjloY2Jh',
+    )
+
+  elif text == '🔄 بروزرسانی منو':
+    u['waiting_for_code'] = False
+    save_data(data)
+    bot.send_message(
+        message.chat.id,
+        '✅ منوی شما با موفقیت بروزرسانی شد و آخرین تغییرات اعمال گردید:',
+        reply_markup=main_menu(numeric_user_id),
     )
 
   elif text == '📊 اطلاعات و آمار ربات (ادمین)':
