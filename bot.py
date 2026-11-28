@@ -25,7 +25,6 @@ DATA_FILE = 'users.json'
 CHANNELS = ['@cod_manii_yt', '@TRUST1_MANI']
 
 # کدهای تخفیف قابل تعریف (کد: درصد تخفیف یا مبلغ ثابت به تومان)
-# مثال: 'MANI20': {'type': 'percent', 'value': 20} یا {'type': 'fixed', 'value': 50000}
 DISCOUNT_CODES = {
     'MANI10': {'type': 'percent', 'value': 10},
     'GAMER50': {'type': 'fixed', 'value': 50000},
@@ -59,31 +58,35 @@ PLANS = {
 }
 
 REFERRAL_ACCOUNTS = {
-    '🎁 اکانت ۱۵ متیک رایگان 🎁': {
-        'required': 30,
+    '🎁 اکانت ۱۵ متیک رایگان🎁': {
+        'required_invites': 30,
         'claimed_msg': 'این اکانت قبل شما به برنده اش تعلق گرفته❌️',
+        'title': 'اکانت ۱۵ متیک رایگان',
     },
-    '🎁 اکانت ۲۰ متیک پر کریت رایگان 🎁': {
-        'required': 35,
+    '🎁 اکانت ۲۰ متیک پر کریت رایگان🎁': {
+        'required_invites': 35,
         'claimed_msg': 'این اکانت قبل شما به برنده اش تعلق گرفته❗️',
+        'title': 'اکانت ۲۰ متیک پر کریت رایگان',
     },
-    '🎁 اکانت ممندز ۴۰ متیک رایگان 🎁': {
-        'required': 40,
+    '👑 اکانت ممندز ۴۰ متیک رایگان👑': {
+        'required_invites': 40,
         'claimed_msg': 'این اکانت قبل شما به برنده اش تعلق گرفته❗️',
+        'title': 'اکانت ممندز ۴۰ متیک رایگان',
     },
-    '🎁 اکانت ۱۰ متیک پر کریت رایگان 🎁': {
-        'required': 15,
+    '🎁 اکانت ۱۰ متیک پر کریت رایگان🎁': {
+        'required_invites': 15,
         'claimed_msg': 'این اکانت قبل شما به برنده اش تعلق گرفته❗️',
+        'title': 'اکانت ۱۰ متیک پر کریت رایگان',
     },
 }
 
 FREE_ACCOUNT_BUTTONS = [
+    '⭐️خرید رفرال برای اکانت⭐️',
     '🔥کد اکانت رایگان🔥',
-    '🎁 اکانت ۱۵ متیک رایگان 🎁',
-    '🎁 اکانت ۲۰ متیک پر کریت رایگان 🎁',
-    '🎁 اکانت ممندز ۴۰ متیک رایگان 🎁',
-    '🎁 اکانت ۱۰ متیک پر کریت رایگان 🎁',
-    '⭐️ خرید رفرال برای اکانت ⭐️',
+    '🎁 اکانت ۱۵ متیک رایگان🎁',
+    '🎁 اکانت ۲۰ متیک پر کریت رایگان🎁',
+    '👑 اکانت ممندز ۴۰ متیک رایگان👑',
+    '🎁 اکانت ۱۰ متیک پر کریت رایگان🎁',
     '🎁 اکانت ۳ متیک رایگان🎁',
     '🎁 اکانت ۱۱ متیک رایگان🎁',
     '🎁پست تمپلار🎁',
@@ -118,6 +121,7 @@ MAIN_MENU_BUTTONS = [
     '📸 پیج اینستاگرام',
     '🔄 بروزرسانی منو',
     '📊 اطلاعات و آمار ربات (ادمین)',
+    '🛠️ مدیریت رفرال و حجم کاربران (ادمین)',
 ]
 
 ALL_MENU_BUTTONS = MAIN_MENU_BUTTONS + FREE_ACCOUNT_BUTTONS + [
@@ -230,7 +234,10 @@ def main_menu(user_id):
       KeyboardButton('🔄 بروزرسانی منو'),
   )
   if user_id == ADMIN_ID:
-    markup.add(KeyboardButton('📊 اطلاعات و آمار ربات (ادمین)'))
+    markup.add(
+        KeyboardButton('📊 اطلاعات و آمار ربات (ادمین)'),
+        KeyboardButton('🛠️ مدیریت رفرال و حجم کاربران (ادمین)'),
+    )
   return markup
 
 
@@ -240,6 +247,42 @@ def free_accounts_menu():
     chunk = FREE_ACCOUNT_BUTTONS[i : i + 2]
     markup.add(*[KeyboardButton(label) for label in chunk])
   markup.add(KeyboardButton('🔙 بازگشت به منوی اصلی'))
+  return markup
+
+
+def referral_buy_markup(order_id: str):
+  markup = InlineKeyboardMarkup(row_width=2)
+  markup.add(
+      InlineKeyboardButton(
+          '📋 کپی شماره کارت', callback_data=f'copy_card:{order_id}'
+      ),
+      InlineKeyboardButton(
+          '💵 کپی مبلغ (تومان)', callback_data=f'copy_amount:{order_id}'
+      ),
+  )
+  markup.add(
+      InlineKeyboardButton(
+          '📸 ارسال رسید پرداخت', callback_data=f'send_receipt:{order_id}'
+      )
+  )
+  markup.add(
+      InlineKeyboardButton('❌ انصراف و برگشت', callback_data='back_free_menu')
+  )
+  return markup
+
+
+def admin_manage_markup():
+  markup = InlineKeyboardMarkup(row_width=1)
+  markup.add(
+      InlineKeyboardButton(
+          '👥 تغییر رفرال کاربر (+/-)', callback_data='adm_edit_ref'
+      ),
+      InlineKeyboardButton(
+          '📦 تغییر حجم باقیمانده سرویس کاربر (+/- گیگ)',
+          callback_data='adm_edit_vol',
+      ),
+      InlineKeyboardButton('🔙 بستن پنل مدیریت', callback_data='back_main'),
+  )
   return markup
 
 
@@ -322,36 +365,21 @@ def card_payment_markup(order_id: str):
   return markup
 
 
-def ref_pack_buy_markup():
-  markup = InlineKeyboardMarkup(row_width=1)
-  markup.add(
-      InlineKeyboardButton(
-          f'💳 خرید بسته {REFERRAL_PACK_COUNT} رفرال - ۸۹۹,۰۰۰ ت',
-          callback_data='buy_ref_pack',
-      )
+def render_referral_buy_text():
+  return (
+      '⭐️ <b>خرید رفرال برای اکانت</b> ⭐️\n\n'
+      f'🎁 پکیج آماده: <b>{REFERRAL_PACK_COUNT} تا رفرال</b>\n'
+      f'💰 مبلغ: <b>{format_toman(REFERRAL_PACK_PRICE)}</b>'
+      f' ({format_rial(REFERRAL_PACK_PRICE)})\n'
+      f'💳 شماره کارت:\n<code>{CARD_NUMBER}</code>\n'
+      f'👤 به نام: <b>{CARD_HOLDER}</b>\n\n'
+      '📌 برای هر تعداد کمتر از ۵۰ تا رفرال و بیشتر از ۵۰ تا رفرال،'
+      ' می‌توانید به پشتیبانی پیام دهید و تهیه کنید:\n'
+      '👉 @Ssmmssllpp\n\n'
+      '۱. شماره کارت و مبلغ را با دکمه‌های زیر کپی کنید.\n'
+      '۲. دقیقاً همین مبلغ را واریز کنید و روی «ارسال رسید پرداخت» بزنید.\n'
+      '۳. پس از تایید مدیریت، بلافاصله ۵۰ رفرال به حساب شما اضافه می‌شود.'
   )
-  return markup
-
-
-def ref_pack_payment_markup(order_id: str):
-  markup = InlineKeyboardMarkup(row_width=2)
-  markup.add(
-      InlineKeyboardButton(
-          '📋 کپی شماره کارت', callback_data=f'copy_card:{order_id}'
-      ),
-      InlineKeyboardButton(
-          '💵 کپی مبلغ (تومان)', callback_data=f'copy_amount:{order_id}'
-      ),
-  )
-  markup.add(
-      InlineKeyboardButton(
-          '📸 ارسال رسید پرداخت', callback_data=f'send_receipt:{order_id}'
-      )
-  )
-  markup.add(
-      InlineKeyboardButton('❌ انصراف', callback_data='cancel_ref_pack')
-  )
-  return markup
 
 
 def render_gaming_intro_text():
@@ -420,19 +448,12 @@ def render_checkout_text(draft: dict):
 
 
 def render_card_payment_text(order: dict):
+  plan = PLANS[order['plan_key']]
   final_price = order['final_price']
-  if order.get('order_type') == 'referral_pack':
-    item_title = f'بسته {order["ref_count"]} رفرال برای اکانت'
-    extra_line = f'👥 تعداد رفرال افزوده‌شونده: <b>+{order["ref_count"]}</b>\n'
-  else:
-    plan = PLANS[order['plan_key']]
-    item_title = plan['title']
-    extra_line = f'🪪 نام کانفیگ: <code>{order["config_name"]}</code>\n'
-
   return (
       '💳 <b>پرداخت کارت به کارت</b>\n\n'
-      f'🛒 بابت: <b>{item_title}</b>\n'
-      f'{extra_line}'
+      f'🛒 بابت: <b>{plan["title"]}</b>\n'
+      f'🪪 نام کانفیگ: <code>{order["config_name"]}</code>\n'
       f'💰 مبلغ: <b>{format_toman(final_price)}</b>'
       f' ({format_rial(final_price)})\n'
       f'💳 شماره کارت:\n<code>{CARD_NUMBER}</code>\n'
@@ -440,34 +461,7 @@ def render_card_payment_text(order: dict):
       '۱. شماره کارت و مبلغ را با دکمه‌های زیر کپی کنید.\n'
       '۲. دقیقاً همین مبلغ را واریز کنید.\n'
       '۳. دکمه‌ی «ارسال رسید پرداخت» را بزنید و عکس رسید را بفرستید؛ بعد از'
-      ' تایید مدیریت، حساب شما به‌روزرسانی یا سرویس‌تان تحویل داده می‌شود.'
-  )
-
-
-def render_referral_buy_intro(current_invites: int):
-  return (
-      '⭐️ <b>خرید رفرال برای اکانت</b> ⭐️\n\n'
-      f'👥 تعداد رفرال فعلی شما: <b>{current_invites}</b> نفر\n'
-      f'🎁 هر <b>{REFERRAL_PACK_COUNT} تا رفرال</b>: <b>۸۹۹,۰۰۰ تومان</b>\n\n'
-      '📌 برای هر تعدادی <b>کمتر از ۵۰ تا رفرال</b> و <b>بیشتر از ۵۰ تا'
-      ' رفرال</b> می‌توانید به پشتیبانی پیام دهید و تهیه کنید:\n'
-      '🆔 @Ssmmssllpp\n\n'
-      '👇 برای خرید بسته ۵۰تایی رفرال، روی دکمه زیر بزنید:'
-  )
-
-
-def render_referral_account_prompt(
-    label: str, required: int, current_invites: int, ref_link: str
-):
-  remaining = max(0, required - current_invites)
-  return (
-      f'{label}\n\n'
-      'عشقا این اکانت فقط به یک نفر تعلق میگیره و میتونین با رفرال‌گیری'
-      ' برنده بشین.\n\n'
-      f'⚠️ برای دریافت این اکانت باید <b>{required} نفر</b> را دعوت کنید!\n\n'
-      f'👥 تعداد دعوت‌های فعلی شما: <b>{current_invites} نفر</b>\n'
-      f'❌ تعداد باقی‌مانده: <b>{remaining} نفر</b>\n\n'
-      f'🔗 برای دریافت اکانت، لینک زیر را برای دوستان خود بفرستید:\n{ref_link}'
+      ' تایید مدیریت، سرویس‌تان در همین ربات تحویل داده می‌شود.'
   )
 
 
@@ -504,6 +498,24 @@ def render_my_services_text(user_services: list):
         f'   📅 انقضا: <code>{expires_at.strftime("%Y-%m-%d %H:%M")}</code>\n'
     )
   return '\n'.join(lines)
+
+
+def handle_referral_account_check(chat_id, user_id, current_invites, label):
+  info = REFERRAL_ACCOUNTS[label]
+  req = info['required_invites']
+  if current_invites >= req:
+    bot.send_message(chat_id, info['claimed_msg'])
+  else:
+    remaining = req - current_invites
+    ref_link = f'https://t.me/{(bot.get_me()).username}?start={user_id}'
+    bot.send_message(
+        chat_id,
+        f'🎁 <b>{info["title"]}</b>\n\n'
+        f'⚠️ برای دریافت این اکانت باید <b>{req} نفر</b> را دعوت کنید!\n\n'
+        f'👥 تعداد دعوت‌های فعلی شما: <b>{current_invites} نفر</b>\n'
+        f'❌ تعداد باقی‌مانده: <b>{remaining} نفر</b>\n\n'
+        f'🔗 لینک دعوت اختصاصی شما:\n{ref_link}',
+    )
 
 
 @bot.message_handler(commands=['start'])
@@ -594,6 +606,55 @@ def handle_callbacks(call):
     bot.answer_callback_query(call.id)
     return
 
+  if cb_data == 'back_free_menu':
+    u['state'] = None
+    save_data(data)
+    try:
+      bot.delete_message(chat_id, call.message.message_id)
+    except Exception:
+      pass
+    bot.send_message(
+        chat_id,
+        '🎁 <b>بخش اکانت‌های رایگان</b>\n\n'
+        '👇 گزینه مورد نظر خود را از منوی زیر انتخاب کنید:',
+        reply_markup=free_accounts_menu(),
+    )
+    bot.answer_callback_query(call.id)
+    return
+
+  # مدیریت ادمین: تغییر رفرال یا حجم سرویس
+  if cb_data == 'adm_edit_ref':
+    if numeric_user_id != ADMIN_ID:
+      bot.answer_callback_query(call.id, '❌ دسترسی ندارید.', show_alert=True)
+      return
+    u['state'] = 'admin_awaiting_ref_change'
+    save_data(data)
+    bot.send_message(
+        chat_id,
+        '👥 <b>تغییر دستی تعداد رفرال کاربر</b>\n\n'
+        'آیدی عددی کاربر و مقدار تغییر را با فاصله بفرستید:\n'
+        '• برای اضافه کردن: <code>123456789 +50</code> یا <code>123456789 50</code>\n'
+        '• برای کم کردن: <code>123456789 -10</code>',
+    )
+    bot.answer_callback_query(call.id)
+    return
+
+  if cb_data == 'adm_edit_vol':
+    if numeric_user_id != ADMIN_ID:
+      bot.answer_callback_query(call.id, '❌ دسترسی ندارید.', show_alert=True)
+      return
+    u['state'] = 'admin_awaiting_vol_change'
+    save_data(data)
+    bot.send_message(
+        chat_id,
+        '📦 <b>تغییر دستی حجم باقیمانده سرویس کاربر</b>\n\n'
+        'آیدی عددی کاربر و مقدار تغییر حجم (به گیگ) را با فاصله بفرستید:\n'
+        '• برای کم کردن حجم مصرف‌شده / افزایش باقیمانده: <code>123456789 +5</code>\n'
+        '• برای کم کردن از حجم باقیمانده: <code>123456789 -2.5</code>',
+    )
+    bot.answer_callback_query(call.id)
+    return
+
   if cb_data == 'gaming_service_menu':
     u['state'] = None
     save_data(data)
@@ -640,53 +701,6 @@ def handle_callbacks(call):
     bot.answer_callback_query(call.id)
     return
 
-  if cb_data == 'buy_ref_pack':
-    order_id = f'REF{numeric_user_id}{int(datetime.now().timestamp())}'
-    order_obj = {
-        'order_id': order_id,
-        'order_type': 'referral_pack',
-        'user_id': user_id,
-        'username': call.from_user.username or 'ندارد',
-        'full_name': call.from_user.full_name or 'کاربر',
-        'ref_count': REFERRAL_PACK_COUNT,
-        'final_price': REFERRAL_PACK_PRICE,
-        'status': 'awaiting_payment',
-    }
-    u['pending_orders'][order_id] = order_obj
-    u['state'] = None
-    save_data(data)
-
-    try:
-      bot.edit_message_text(
-          render_card_payment_text(order_obj),
-          chat_id,
-          call.message.message_id,
-          reply_markup=ref_pack_payment_markup(order_id),
-      )
-    except Exception:
-      bot.send_message(
-          chat_id,
-          render_card_payment_text(order_obj),
-          reply_markup=ref_pack_payment_markup(order_id),
-      )
-    bot.answer_callback_query(call.id)
-    return
-
-  if cb_data == 'cancel_ref_pack':
-    u['state'] = None
-    save_data(data)
-    try:
-      bot.delete_message(chat_id, call.message.message_id)
-    except Exception:
-      pass
-    bot.send_message(
-        chat_id,
-        '❌ خرید بسته رفرال لغو شد.',
-        reply_markup=free_accounts_menu(),
-    )
-    bot.answer_callback_query(call.id)
-    return
-
   if cb_data.startswith('select_plan:'):
     plan_key = cb_data.split(':', 1)[1]
     if plan_key not in PLANS:
@@ -694,6 +708,7 @@ def handle_callbacks(call):
       return
     plan = PLANS[plan_key]
     u['draft_order'] = {
+        'order_type': 'gaming_service',
         'plan_key': plan_key,
         'config_name': None,
         'is_random_name': True,
@@ -769,6 +784,7 @@ def handle_callbacks(call):
       bot.answer_callback_query(call.id, '❌ پلن نامعتبر است.', show_alert=True)
       return
     u['draft_order'] = {
+        'order_type': 'gaming_service',
         'plan_key': plan_key,
         'config_name': None,
         'is_random_name': False,
@@ -870,7 +886,7 @@ def handle_callbacks(call):
     bot.answer_callback_query(call.id)
     return
 
-  # تایید یا رد سفارش توسط ادمین
+  # تایید یا رد سفارش توسط ادمین (سرویس گمینگ یا خرید رفرال)
   if cb_data.startswith('admin_approve:') or cb_data.startswith('admin_reject:'):
     if numeric_user_id != ADMIN_ID:
       bot.answer_callback_query(
@@ -911,11 +927,10 @@ def handle_callbacks(call):
       bot.answer_callback_query(call.id, '❌ سفارش رد شد.')
       return
 
-    # تایید سفارش خرید بسته رفرال: افزودن خودکار ۵۰ رفرال به کاربر
+    # اگر سفارش خرید رفرال باشد: بلافاصله ۵۰ رفرال اضافه می‌شود
     if order.get('order_type') == 'referral_pack':
-      added_refs = int(order.get('ref_count', REFERRAL_PACK_COUNT))
-      target_u['invites'] = int(target_u.get('invites', 0)) + added_refs
-      new_total_invites = target_u['invites']
+      ref_added = int(order.get('referral_count', REFERRAL_PACK_COUNT))
+      target_u['invites'] = int(target_u.get('invites', 0)) + ref_added
       order['status'] = 'completed'
       save_data(data)
 
@@ -924,8 +939,7 @@ def handle_callbacks(call):
             chat_id,
             call.message.message_id,
             caption=(call.message.caption or '')
-            + f'\n\n✅ <b>تایید شد! +{added_refs} رفرال به کاربر اضافه شد'
-            f' (کل: {new_total_invites}).</b>',
+            + f'\n\n✅ <b>تایید شد! {ref_added} رفرال به کاربر اضافه شد.</b>',
         )
       except Exception:
         pass
@@ -933,24 +947,21 @@ def handle_callbacks(call):
       try:
         bot.send_message(
             int(target_uid),
-            '✅ <b>رسید پرداخت شما تایید شد!</b>\n\n'
-            f'🎉 تعداد <b>{added_refs} رفرال</b> به حساب شما اضافه شد.\n'
-            f'👥 تعداد کل رفرال‌های فعلی شما: <b>{new_total_invites}</b> نفر\n\n'
-            '🎁 اکنون می‌توانید وارد بخش اکانت‌های رایگان شوید و اکانت مورد'
-            ' نظرتان را ثبت/دریافت کنید.',
+            f'✅ <b>پرداخت شما تایید شد!</b>\n\n'
+            f'⭐️ تعداد <b>{ref_added} رفرال</b> به حساب شما اضافه شد.\n'
+            f'👥 مجموع رفرال‌های فعلی شما: <b>{target_u["invites"]} نفر</b>\n'
+            '🎁 اکنون می‌توانید در بخش اکانت‌های رایگان، اکانت خود را ثبت'
+            ' کنید.',
         )
       except Exception:
         pass
 
       bot.send_message(
           chat_id,
-          f'✅ تایید شد! <b>{added_refs} رفرال</b> به کاربر'
-          f' <code>{target_uid}</code> اضافه گردید (مجموع فعلی:'
-          f' <b>{new_total_invites}</b>).',
+          f'✅ {ref_added} رفرال با موفقیت به کاربر <code>{target_uid}</code>'
+          f' اضافه شد (مجموع فعلی: {target_u["invites"]}).',
       )
-      bot.answer_callback_query(
-          call.id, f'✅ +{added_refs} رفرال اضافه شد.'
-      )
+      bot.answer_callback_query(call.id, '✅ رفرال‌ها اضافه شدند.')
       return
 
     # تایید سفارش سرویس گمینگ توسط ادمین و ورود به حالت دریافت فایل کانفیگ
@@ -1014,33 +1025,38 @@ def handle_photo(message):
 
     photo_id = message.photo[-1].file_id
 
+    bot.send_message(
+        message.chat.id,
+        '⏳ <b>رسید شما دریافت شد و در حال بررسی است.</b>\n'
+        'لطفاً منتظر تایید مدیریت بمانید؛ پس از تایید، نتیجه و سرویس/رفرال'
+        ' برای شما ارسال می‌شود.',
+        reply_markup=main_menu(numeric_user_id),
+    )
+
+    admin_markup = InlineKeyboardMarkup(row_width=2)
+    admin_markup.add(
+        InlineKeyboardButton(
+            '✅ تایید رسید',
+            callback_data=f'admin_approve:{user_id}:{order_id}',
+        ),
+        InlineKeyboardButton(
+            '❌ رد رسید',
+            callback_data=f'admin_reject:{user_id}:{order_id}',
+        ),
+    )
+
     if order.get('order_type') == 'referral_pack':
-      bot.send_message(
-          message.chat.id,
-          '⏳ <b>رسید خرید بسته رفرال دریافت شد و در حال بررسی است.</b>\n'
-          'لطفاً منتظر تایید مدیریت بمانید؛ پس از تایید، رفرال‌ها به حساب'
-          ' شما اضافه می‌شوند.',
-          reply_markup=free_accounts_menu(),
-      )
-      admin_caption = (
-          '🧾 <b>رسید جدید خرید بسته رفرال برای اکانت</b>\n\n'
+      caption = (
+          '🧾 <b>رسید جدید خرید رفرال (۵۰ رفرال)</b>\n\n'
           f'🆔 کد سفارش: <code>{order_id}</code>\n'
           f'👤 کاربر: <b>{order["full_name"]}</b> (@{order["username"]}) |'
           f' <code>{user_id}</code>\n'
-          f'👥 تعداد رفرال: <b>+{order["ref_count"]}</b>\n'
+          f'⭐️ تعداد رفرال: <b>{order["referral_count"]} رفرال</b>\n'
           f'💰 مبلغ پرداختی: <b>{format_toman(order["final_price"])}</b>'
       )
-      approve_text = f'✅ تایید و +{order["ref_count"]} رفرال'
     else:
       plan = PLANS[order['plan_key']]
-      bot.send_message(
-          message.chat.id,
-          '⏳ <b>رسید شما دریافت شد و در حال بررسی است.</b>\n'
-          'لطفاً منتظر تایید مدیریت بمانید؛ پس از تایید، فایل سرویس بلافاصله'
-          ' برای شما ارسال می‌شود.',
-          reply_markup=main_menu(numeric_user_id),
-      )
-      admin_caption = (
+      caption = (
           '🧾 <b>رسید جدید خرید سرویس گمینگ (AmneziaWG)</b>\n\n'
           f'🆔 کد سفارش: <code>{order_id}</code>\n'
           f'👤 کاربر: <b>{order["full_name"]}</b> (@{order["username"]}) |'
@@ -1050,22 +1066,9 @@ def handle_photo(message):
           f'🪪 نام کانفیگ: <code>{order["config_name"]}</code>\n'
           f'💰 مبلغ پرداختی: <b>{format_toman(order["final_price"])}</b>'
       )
-      approve_text = '✅ تایید رسید و ارسال فایل'
-
-    admin_markup = InlineKeyboardMarkup(row_width=2)
-    admin_markup.add(
-        InlineKeyboardButton(
-            approve_text,
-            callback_data=f'admin_approve:{user_id}:{order_id}',
-        ),
-        InlineKeyboardButton(
-            '❌ رد رسید',
-            callback_data=f'admin_reject:{user_id}:{order_id}',
-        ),
-    )
 
     bot.send_photo(
-        ADMIN_ID, photo_id, caption=admin_caption, reply_markup=admin_markup
+        ADMIN_ID, photo_id, caption=caption, reply_markup=admin_markup
     )
 
 
@@ -1158,8 +1161,81 @@ def handle(message):
     u['state'] = None
     save_data(data)
 
-  # هندل کردن حالت‌های گفتگویی (نام دلخواه کانفیگ / کد تخفیف)
   state = u.get('state') or ''
+
+  # پردازش دستورات دستی ادمین
+  if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_ref_change':
+    parts = text.strip().split()
+    if len(parts) != 2:
+      bot.send_message(
+          message.chat.id,
+          '❌ فرمت اشتباه است. مثال: <code>123456789 +50</code> یا'
+          ' <code>123456789 -10</code>',
+      )
+      return
+    target_uid, delta_str = parts[0], parts[1]
+    try:
+      delta_val = int(delta_str)
+    except ValueError:
+      bot.send_message(message.chat.id, '❌ مقدار رفرال باید عدد صحیح باشد.')
+      return
+
+    target_u = ensure_user_struct(data, target_uid)
+    old_val = int(target_u.get('invites', 0))
+    new_val = max(0, old_val + delta_val)
+    target_u['invites'] = new_val
+    u['state'] = None
+    save_data(data)
+
+    bot.send_message(
+        message.chat.id,
+        f'✅ رفرال کاربر <code>{target_uid}</code> از <b>{old_val}</b> به'
+        f' <b>{new_val}</b> تغییر یافت.',
+    )
+    return
+
+  if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_vol_change':
+    parts = text.strip().split()
+    if len(parts) != 2:
+      bot.send_message(
+          message.chat.id,
+          '❌ فرمت اشتباه است. مثال: <code>123456789 +5</code> یا'
+          ' <code>123456789 -2.5</code>',
+      )
+      return
+    target_uid, delta_str = parts[0], parts[1]
+    try:
+      delta_gb = float(delta_str)
+    except ValueError:
+      bot.send_message(message.chat.id, '❌ مقدار حجم باید عدد باشد.')
+      return
+
+    target_u = ensure_user_struct(data, target_uid)
+    if not target_u.get('services'):
+      bot.send_message(
+          message.chat.id,
+          f'❌ کاربر <code>{target_uid}</code> هیچ سرویس ثبت‌شده‌ای ندارد.',
+      )
+      return
+
+    # روی آخرین سرویس فعال کاربر اعمال می‌شود
+    srv = target_u['services'][-1]
+    total_gb = float(srv.get('total_gb', 0))
+    used_gb = float(srv.get('used_gb', 0))
+    current_rem = max(0.0, total_gb - used_gb)
+    new_rem = max(0.0, current_rem + delta_gb)
+    # کم کردن از حجم باقیمانده یعنی افزایش used_gb (یا کاهش آن با مثبت زدن)
+    srv['used_gb'] = max(0.0, round(total_gb - new_rem, 4))
+    u['state'] = None
+    save_data(data)
+
+    bot.send_message(
+        message.chat.id,
+        f'✅ حجم باقیمانده آخرین سرویس کاربر <code>{target_uid}</code>'
+        f' (<code>{srv.get("config_name", "-")}</code>) از'
+        f' <b>{current_rem:.2f} گیگ</b> به <b>{new_rem:.2f} گیگ</b> تغییر یافت.',
+    )
+    return
 
   if state.startswith('awaiting_custom_name:'):
     plan_key = state.split(':', 1)[1]
@@ -1289,26 +1365,32 @@ def handle(message):
         reply_markup=main_menu(numeric_user_id),
     )
 
-  elif text == '⭐️ خرید رفرال برای اکانت ⭐️':
+  elif text == '⭐️خرید رفرال برای اکانت⭐️':
+    order_id = f'REF{numeric_user_id}{int(datetime.now().timestamp())}'
+    order_obj = {
+        'order_id': order_id,
+        'order_type': 'referral_pack',
+        'user_id': user_id,
+        'username': message.from_user.username or 'ندارد',
+        'full_name': message.from_user.full_name or 'کاربر',
+        'referral_count': REFERRAL_PACK_COUNT,
+        'final_price': REFERRAL_PACK_PRICE,
+        'status': 'awaiting_payment',
+    }
+    u['pending_orders'][order_id] = order_obj
+    u['state'] = None
+    save_data(data)
+
     bot.send_message(
         message.chat.id,
-        render_referral_buy_intro(current_invites),
-        reply_markup=ref_pack_buy_markup(),
+        render_referral_buy_text(),
+        reply_markup=referral_buy_markup(order_id),
     )
 
   elif text in REFERRAL_ACCOUNTS:
-    cfg = REFERRAL_ACCOUNTS[text]
-    required_refs = cfg['required']
-    if current_invites >= required_refs:
-      bot.send_message(message.chat.id, cfg['claimed_msg'])
-    else:
-      ref_link = f'https://t.me/{(bot.get_me()).username}?start={user_id}'
-      bot.send_message(
-          message.chat.id,
-          render_referral_account_prompt(
-              text, required_refs, current_invites, ref_link
-          ),
-      )
+    handle_referral_account_check(
+        message.chat.id, user_id, current_invites, text
+    )
 
   elif text == '🔥کد اکانت رایگان🔥':
     u['waiting_for_code'] = True
@@ -1341,7 +1423,7 @@ def handle(message):
         message.chat.id,
         '❌ این اکانت به برنده اش تعلق گرفته برای دیدن تحویل اکانت هم این لینک'
         ' رو چک کنین رضایت تحویل 👇\nhttps://t.me/TRUST1_MANI/51\n\nاگر میخوای'
-        ' برنده بعدی تو باشی بزن رو گزینه 🎁 اکانت ۱۵ متیک رایگان 🎁',
+        ' برنده بعدی تو باشی بزن رو گزینه 🎁 اکانت ۱۵ متیک رایگان🎁',
     )
 
   elif text == '🎁 اکانت ۳۰ فول رایگان🎁':
@@ -1534,6 +1616,17 @@ def handle(message):
           message.chat.id,
           f'📊 آمار ربات:\n\n👥 کل کاربرانی که ربات را استارت کرده‌اند:'
           f' {total_users} نفر',
+      )
+    else:
+      bot.send_message(message.chat.id, '❌ شما به این بخش دسترسی ندارید.')
+
+  elif text == '🛠️ مدیریت رفرال و حجم کاربران (ادمین)':
+    if numeric_user_id == ADMIN_ID:
+      bot.send_message(
+          message.chat.id,
+          '🛠️ <b>پنل مدیریت رفرال و حجم سرویس کاربران</b>\n\n'
+          '👇 بخش مورد نظر را انتخاب کنید:',
+          reply_markup=admin_manage_markup(),
       )
     else:
       bot.send_message(message.chat.id, '❌ شما به این بخش دسترسی ندارید.')
