@@ -3,58 +3,58 @@ import json
 import os
 import random
 import string
-import telebot
 from telebot.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
 )
+import telebot
 
 # توکن جدید و امن ربات
 TOKEN = '8873507987:AAETldxefKPzr9nwcaHolVAyZ2dcxvO8hbI'
 ADMIN_ID = 6903327854
-bot = telebot.TeleBot(TOKEN)
-
-DATA_FILE = 'users.json'
 CARD_NUMBER = '5859831182682566'
 CARD_HOLDER = 'میکاییل پناهی'
+
+bot = telebot.TeleBot(TOKEN, parse_mode='HTML')
+
+DATA_FILE = 'users.json'
 CHANNELS = ['@cod_manii_yt', '@TRUST1_MANI']
 
-# تعریف دقیق پلن‌های آمنزیا وایرگارد
+# کدهای تخفیف قابل تعریف (کد: درصد تخفیف یا مبلغ ثابت به تومان)
+# مثال: 'MANI20': {'type': 'percent', 'value': 20} یا {'type': 'fixed', 'value': 50000}
+DISCOUNT_CODES = {
+    'MANI10': {'type': 'percent', 'value': 10},
+    'GAMER50': {'type': 'fixed', 'value': 50000},
+}
+
 PLANS = {
-    '5g': {
-        'label': '5 گیگ یکماهه - 389,000 ت',
-        'plan_title': '5 گیگ, یکماهه',
-        'gb': 5,
+    '5gb': {
+        'id': '5gb',
+        'button': '⚡ ۵ گیگ یک‌ماهه - ۳۸۹,۰۰۰ ت',
+        'title': '۵ گیگ، یک‌ماهه',
+        'volume_gb': 5.0,
         'days': 30,
         'price': 389000,
     },
-    '10g': {
-        'label': '10 گیگ یکماهه - 598,000 ت',
-        'plan_title': '10 گیگ, یکماهه',
-        'gb': 10,
+    '10gb': {
+        'id': '10gb',
+        'button': '🔥 ۱۰ گیگ یک‌ماهه - ۵۹۸,۰۰۰ ت',
+        'title': '۱۰ گیگ، یک‌ماهه',
+        'volume_gb': 10.0,
         'days': 30,
         'price': 598000,
     },
-    '20g': {
-        'label': '20 گیگ یکماهه - 989,000 ت',
-        'plan_title': '20 گیگ, یکماهه',
-        'gb': 20,
+    '20gb': {
+        'id': '20gb',
+        'button': '👑 ۲۰ گیگ یک‌ماهه - ۹۸۹,۰۰۰ ت',
+        'title': '۲۰ گیگ، یک‌ماهه',
+        'volume_gb': 20.0,
         'days': 30,
         'price': 989000,
     },
 }
-
-# کدهای تخفیف نمونه (type: "percent" یا "amount")
-DISCOUNT_CODES = {
-    'MANI10': {'type': 'percent', 'value': 10},
-    'OFF50': {'type': 'amount', 'value': 50000},
-}
-
-# وضعیت موقت ادمین برای ارسال فایل پس از تایید رسید
-# ساختار: {str(admin_id): {"target_user_id": "...", "order_id": "..."}}
-admin_pending_delivery = {}
 
 
 def load_data():
@@ -69,29 +69,44 @@ def save_data(data):
     json.dump(data, f, ensure_ascii=False, indent=2)
 
 
-def ensure_user_schema(data, user_id):
+def ensure_user_struct(data, user_id):
   if user_id not in data or not isinstance(data[user_id], dict):
     data[user_id] = {}
   u = data[user_id]
   u.setdefault('invites', 0)
   u.setdefault('waiting_for_code', False)
-  u.setdefault('state', None)  # waiting_custom_name | waiting_discount | waiting_receipt
-  u.setdefault('draft_order', None)  # {"plan_key": ..., "config_name": ..., "discount_code": ..., "final_price": ...}
+  u.setdefault('state', None)
+  u.setdefault('draft_order', None)
+  u.setdefault('pending_orders', {})
   u.setdefault('services', [])
   return u
 
 
-def generate_random_config_name():
-  suffix = ''.join(random.choices(string.ascii_lowercase + string.digits, k=6))
-  return f'amz_{suffix}'
-
-
-def format_toman(amount):
+def format_toman(amount: int) -> str:
   return f'{int(amount):,} تومان'
 
 
-def format_rial(amount):
-  return f'{int(amount) * 10:,} ریال'
+def format_rial(amount_toman: int) -> str:
+  return f'{int(amount_toman) * 10:,} ریال'
+
+
+def apply_discount(price: int, code_str: str):
+  code = code_str.strip().upper()
+  if code not in DISCOUNT_CODES:
+    return None, 0, price
+  rule = DISCOUNT_CODES[code]
+  if rule['type'] == 'percent':
+    discount = int(price * rule['value'] / 100)
+  else:
+    discount = int(rule['value'])
+  discount = min(discount, price)
+  final_price = max(0, price - discount)
+  return code, discount, final_price
+
+
+def generate_random_config_name():
+  suffix = ''.join(random.choices(string.ascii_lowercase + string.digits, k=6))
+  return f'awg_gaming_{suffix}'
 
 
 def check_membership(user_id):
@@ -109,11 +124,11 @@ def not_joined_markup():
   markup = InlineKeyboardMarkup()
   markup.add(
       InlineKeyboardButton(
-          '📢 عضويت در کانال اول',
+          '📢 عضویت در کانال اول',
           url='https://t.me/cod_manii_yt?start=join',
       ),
       InlineKeyboardButton(
-          '📢 عضويت در کانال دوم (اعتماد)',
+          '📢 عضویت در کانال دوم (اعتماد)',
           url='https://t.me/TRUST1_MANI?start=join',
       ),
   )
@@ -126,12 +141,14 @@ def not_joined_markup():
 def main_menu(user_id):
   markup = ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
   markup.add(
+      KeyboardButton('🎮 خرید سرویس گمینگ 🎮'),
       KeyboardButton('🔸️خرید اکانت شخصی🔸️'),
-      KeyboardButton('🔥کد اکانت رایگان🔥'),
   )
   markup.add(
-      KeyboardButton('🎮 خرید سرویس گیمینگ'),
+      KeyboardButton('🔥کد اکانت رایگان🔥'),
       KeyboardButton('🎁 اکانت ۸ فول رایگان🎁'),
+  )
+  markup.add(
       KeyboardButton('🎁 اکانت ۳ متیک رایگان🎁'),
       KeyboardButton('🎁 اکانت ۱۱ متیک رایگان🎁'),
       KeyboardButton('🎁پست تمپلار🎁'),
@@ -165,211 +182,230 @@ def main_menu(user_id):
   return markup
 
 
-def gaming_service_entry_markup():
+def gaming_entry_markup():
   markup = InlineKeyboardMarkup(row_width=1)
   markup.add(
       InlineKeyboardButton(
-          'آمنزیا وایرگارد | amneziawg',
-          callback_data='amz_intro',
+          '⚡ آمنزیا وایرگارد | AmneziaWG', callback_data='awg_info'
       ),
       InlineKeyboardButton(
-          '📦 سرویس‌های من',
+          '📦 سرویس‌های من (حجم و زمان باقیمانده)',
           callback_data='my_services',
       ),
+      InlineKeyboardButton('🔙 بازگشت به منوی اصلی', callback_data='back_main'),
   )
   return markup
 
 
-def amnezia_plans_markup():
+def awg_plans_markup():
   markup = InlineKeyboardMarkup(row_width=1)
-  for key, plan in PLANS.items():
+  for plan_key in ['5gb', '10gb', '20gb']:
     markup.add(
         InlineKeyboardButton(
-            plan['label'],
-            callback_data=f'select_plan:{key}',
+            PLANS[plan_key]['button'], callback_data=f'select_plan:{plan_key}'
         )
     )
-  markup.add(InlineKeyboardButton('🔙 برگشت', callback_data='back_to_gaming_entry'))
+  markup.add(
+      InlineKeyboardButton('🔙 برگشت', callback_data='gaming_service_menu')
+  )
   return markup
 
 
-def config_name_choice_markup(plan_key):
+def config_name_choice_markup(plan_key: str):
   markup = InlineKeyboardMarkup(row_width=2)
   markup.add(
       InlineKeyboardButton(
-          '🎲 اسم پیشفرض',
-          callback_data=f'cfg_default:{plan_key}',
+          '🎲 نام پیش‌فرض (رندوم)', callback_data=f'cfg_default:{plan_key}'
       ),
       InlineKeyboardButton(
-          '✏️ اسم دلخواه',
-          callback_data=f'cfg_custom:{plan_key}',
+          '✏️ نام دلخواه', callback_data=f'cfg_custom:{plan_key}'
       ),
   )
-  markup.add(InlineKeyboardButton('🔙 برگشت', callback_data='amz_intro'))
+  markup.add(InlineKeyboardButton('🔙 برگشت', callback_data='awg_info'))
   return markup
 
 
-def confirm_purchase_markup(final_price):
+def checkout_markup(order_id: str, final_price: int):
   markup = InlineKeyboardMarkup(row_width=1)
   markup.add(
       InlineKeyboardButton(
-          '🏷️ کد تخفیف دارم',
-          callback_data='apply_discount',
+          '🎟 کد تخفیف دارم', callback_data=f'discount_ask:{order_id}'
       ),
       InlineKeyboardButton(
-          f'💳 پرداخت {int(final_price):,} تومان',
-          callback_data='pay_card',
+          f'💳 پرداخت {format_toman(final_price)}',
+          callback_data=f'pay_card:{order_id}',
       ),
-      InlineKeyboardButton(
-          '🔙 برگشت',
-          callback_data='back_to_plans',
-      ),
+      InlineKeyboardButton('❌ انصراف و برگشت', callback_data='awg_info'),
   )
   return markup
 
 
-def card_payment_markup():
+def card_payment_markup(order_id: str):
   markup = InlineKeyboardMarkup(row_width=2)
   markup.add(
-      InlineKeyboardButton('📋 کپی شماره کارت', callback_data='copy_card'),
-      InlineKeyboardButton('📋 کپی مبلغ', callback_data='copy_amount'),
+      InlineKeyboardButton(
+          '📋 کپی شماره کارت', callback_data=f'copy_card:{order_id}'
+      ),
+      InlineKeyboardButton(
+          '💵 کپی مبلغ (تومان)', callback_data=f'copy_amount:{order_id}'
+      ),
   )
-  markup.add(InlineKeyboardButton('📤 ارسال رسید', callback_data='send_receipt'))
   markup.add(
-      InlineKeyboardButton('❌ انصراف', callback_data='cancel_order'),
-      InlineKeyboardButton('🔙 برگشت', callback_data='back_to_confirm'),
+      InlineKeyboardButton(
+          '📸 ارسال رسید پرداخت', callback_data=f'send_receipt:{order_id}'
+      )
+  )
+  markup.add(
+      InlineKeyboardButton('❌ انصراف و برگشت', callback_data='awg_info')
   )
   return markup
 
 
-def send_confirm_screen(chat_id, user_data, message_id=None, edit=False):
-  draft = user_data.get('draft_order')
-  if not draft or draft['plan_key'] not in PLANS:
-    return
-  plan = PLANS[draft['plan_key']]
-  final_price = draft['final_price']
-  cfg_display = (
-      '🎲 رندوم' if draft.get('is_random') else draft.get('config_name', '🎲 رندوم')
+def render_gaming_intro_text():
+  return (
+      '🎮 <b>بخش خرید سرویس گمینگ</b>\n\n'
+      '🚀 <b>آمنزیا وایرگارد | AmneziaWG</b>\n'
+      '⬅️ جدیدترین پروتکل گیمینگ، غول گیمینگ جدید\n'
+      '🛡️ پایداری ۱۰۰ درصد، کاهش پینگ و پکت‌لاست\n'
+      '🎯 سبک‌ترین پروتکل، ریجستر خدااا، فول هدشات\n\n'
+      '👇 برای مشاهده پلن‌ها یا بررسی سرویس‌های فعال خود، گزینه زیر را انتخاب'
+      ' کنید:'
   )
-  discount_line = ''
-  if draft.get('discount_code'):
-    discount_line = f"\n🏷️ کد تخفیف اعمال شده: {draft['discount_code']}"
 
-  text = (
-      '🧾 تایید خرید\n'
-      f"📦 حجم: {plan['gb']} گیگ\n"
-      f"⏳ مدت اعتبار: {plan['days']} روز\n"
-      f'🪪 نام کانفیگ: {cfg_display}{discount_line}\n'
-      f'💰 مبلغ قابل پرداخت: {format_toman(final_price)}\n'
-      f'⚠️ کسری موجودی: {format_toman(final_price)}\n'
-      '👇 با «پرداخت» همین کسری را کارت به کارت کنید؛ بعد از تایید رسید، با یک دکمه خریدتان تمام می‌شود.\n\n'
+
+def render_awg_plans_text():
+  return (
+      '🚀 <b>آمنزیا وایرگارد | AmneziaWG</b> 🆕\n'
+      '📱 نرم‌افزار: <b>AmneziaWG</b>\n\n'
+      '🌐 جدیدترین پروتکل گیمینگ دنیا برای اولین بار\n'
+      '⚡ کاهش پینگ و جیتر، آنتی‌پکت‌لاست اختصاصی\n'
+      '🌍 مولتی‌لوکیشن گیمینگ: ترکیه 🇹🇷 | آلمان 🇩🇪\n\n'
+      '👇 پلن مورد نظر خود را انتخاب کنید:'
+  )
+
+
+def render_plan_config_text(plan: dict):
+  return (
+      '🏷 <b>نام کانفیگ</b>\n'
+      f'🎁 پلن: <b>{plan["title"]}</b>\n'
+      f'📦 حجم: <b>{plan["volume_gb"]:g} گیگ</b>\n'
+      f'⏳ مدت اعتبار: <b>{plan["days"]} روز</b>\n'
+      f'💰 مبلغ قابل پرداخت: <b>{format_toman(plan["price"])}</b>\n\n'
+      '💡 می‌توانید نام کانفیگ را خودتان مشخص کنید یا اجازه بدهید ربات نام'
+      ' رندوم بسازد.'
+  )
+
+
+def render_checkout_text(draft: dict):
+  plan = PLANS[draft['plan_key']]
+  base_price = plan['price']
+  discount = draft.get('discount', 0)
+  final_price = max(0, base_price - discount)
+  cfg_display = (
+      '🎲 رندوم' if draft.get('is_random_name', True) else draft['config_name']
+  )
+
+  discount_line = ''
+  if discount > 0 and draft.get('discount_code'):
+    discount_line = (
+        f'🎟 کد تخفیف (<code>{draft["discount_code"]}</code>):'
+        f' <b>-{format_toman(discount)}</b>\n'
+    )
+
+  return (
+      '🧾 <b>تایید خرید</b>\n'
+      f'📦 حجم: <b>{plan["volume_gb"]:g} گیگ</b>\n'
+      f'⏳ مدت اعتبار: <b>{plan["days"]} روز</b>\n'
+      f'🪪 نام کانفیگ: <b>{cfg_display}</b>\n'
+      f'{discount_line}'
+      f'💰 مبلغ قابل پرداخت: <b>{format_toman(final_price)}</b>\n'
+      f'⚠️ کسری موجودی: <b>{format_toman(final_price)}</b>\n\n'
+      '👇 با «پرداخت» همین کسری را کارت‌به‌کارت کنید؛ بعد از تایید رسید، با یک'
+      ' دکمه خریدتان تمام می‌شود.\n\n'
       '✅ با تایید، سرویس فوری ساخته و تحویل داده می‌شود.'
   )
-  markup = confirm_purchase_markup(final_price)
-  if edit and message_id:
-    try:
-      bot.edit_message_text(
-          text, chat_id=chat_id, message_id=message_id, reply_markup=markup
-      )
-      return
-    except Exception:
-      pass
-  bot.send_message(chat_id, text, reply_markup=markup)
 
 
-def send_card_payment_screen(chat_id, user_data, message_id=None, edit=False):
-  draft = user_data.get('draft_order')
-  if not draft or draft['plan_key'] not in PLANS:
-    return
-  plan = PLANS[draft['plan_key']]
-  final_price = draft['final_price']
-
-  text = (
-      '💳 پرداخت کارت به کارت\n\n'
-      f"🛒 بابت: {plan['plan_title']}\n"
-      f'💰 مبلغ: {format_toman(final_price)} ({format_rial(final_price)})\n'
-      '💳 شماره کارت:\n'
-      f'{CARD_NUMBER}\n'
-      f'👤 به نام: {CARD_HOLDER}\n\n'
+def render_card_payment_text(order: dict):
+  plan = PLANS[order['plan_key']]
+  final_price = order['final_price']
+  return (
+      '💳 <b>پرداخت کارت به کارت</b>\n\n'
+      f'🛒 بابت: <b>{plan["title"]}</b>\n'
+      f'🪪 نام کانفیگ: <code>{order["config_name"]}</code>\n'
+      f'💰 مبلغ: <b>{format_toman(final_price)}</b>'
+      f' ({format_rial(final_price)})\n'
+      f'💳 شماره کارت:\n<code>{CARD_NUMBER}</code>\n'
+      f'👤 به نام: <b>{CARD_HOLDER}</b>\n\n'
       '۱. شماره کارت و مبلغ را با دکمه‌های زیر کپی کنید.\n'
       '۲. دقیقاً همین مبلغ را واریز کنید.\n'
-      '۳. دکمه‌ی ارسال رسید را بزنید و عکس رسید را بفرستید؛ بعد از تایید مدیریت، از شما می‌پرسیم خرید نهایی شود و با یک دکمه سرویس‌تان تحویل داده می‌شود.'
+      '۳. دکمه‌ی «ارسال رسید پرداخت» را بزنید و عکس رسید را بفرستید؛ بعد از'
+      ' تایید مدیریت، سرویس‌تان در همین ربات تحویل داده می‌شود.'
   )
-  markup = card_payment_markup()
-  if edit and message_id:
-    try:
-      bot.edit_message_text(
-          text, chat_id=chat_id, message_id=message_id, reply_markup=markup
-      )
-      return
-    except Exception:
-      pass
-  bot.send_message(chat_id, text, reply_markup=markup)
 
 
-def render_my_services_text(user_data):
-  services = user_data.get('services', [])
-  if not services:
-    return '📭 شما در حال حاضر هیچ سرویس فعالی ندارید.'
+def render_my_services_text(user_services: list):
+  if not user_services:
+    return (
+        '📦 <b>سرویس‌های من</b>\n\n'
+        '❌ شما در حال حاضر هیچ سرویس فعال یا ثبت‌شده‌ای ندارید.'
+    )
 
   now = datetime.now()
-  lines = ['📦 سرویس‌های من:\n']
-  for idx, srv in enumerate(services, start=1):
-    try:
-      exp_dt = datetime.fromisoformat(srv['expires_at'])
-      rem_days = max(0, (exp_dt - now).days)
-      status = '🟢 فعال' if now < exp_dt else '🔴 منقضی شده'
-    except Exception:
-      rem_days = srv.get('days', 30)
-      status = '🟢 فعال'
+  lines = ['📦 <b>سرویس‌های من</b>\n']
+  for idx, srv in enumerate(user_services, start=1):
+    total_gb = float(srv.get('total_gb', 0))
+    used_gb = float(srv.get('used_gb', 0))
+    remaining_gb = max(0.0, total_gb - used_gb)
 
-    total_gb = srv.get('total_gb', 0)
-    used_gb = srv.get('used_gb', 0)
-    rem_gb = max(0.0, round(total_gb - used_gb, 2))
+    expires_at = datetime.fromisoformat(srv['expires_at'])
+    rem_delta = expires_at - now
+    rem_days = max(0, rem_delta.days)
+    rem_hours = max(0, int(rem_delta.total_seconds() // 3600) % 24)
 
+    status = '🟢 فعال' if (expires_at > now and remaining_gb > 0) else '🔴 منقضی/تمام‌شده'
     lines.append(
-        f"{idx}. {srv.get('plan_title', 'سرویس گیمینگ')} | {status}\n"
-        f"   🪪 نام کانفیگ: {srv.get('config_name', '-')}\n"
-        f'   📦 حجم باقیمانده: {rem_gb} از {total_gb} گیگ\n'
-        f'   ⏳ زمان باقیمانده: {rem_days} روز'
+        f'{idx}️⃣ <b>{srv.get("plan_title", "سرویس گمینگ")}</b> ({status})\n'
+        f'   🪪 نام کانفیگ: <code>{srv.get("config_name", "-")}</code>\n'
+        f'   📊 حجم باقیمانده: <b>{remaining_gb:.2f} گیگ</b> از {total_gb:g} گیگ\n'
+        f'   ⏳ زمان باقیمانده: <b>{rem_days} روز و {rem_hours} ساعت</b>\n'
+        f'   📅 انقضا: <code>{expires_at.strftime("%Y-%m-%d %H:%M")}</code>\n'
     )
-  return '\n\n'.join(lines)
+  return '\n'.join(lines)
 
 
 @bot.message_handler(commands=['start'])
 def start(message):
   user_id = str(message.from_user.id)
   numeric_user_id = message.from_user.id
-
   args = message.text.split()
+
   data = load_data()
   is_new = user_id not in data
-  u = ensure_user_schema(data, user_id)
+  u = ensure_user_struct(data, user_id)
 
   if is_new and len(args) > 1:
     inviter_id = args[1]
     if inviter_id != user_id and inviter_id in data:
-      inviter_u = ensure_user_schema(data, inviter_id)
+      inviter_u = ensure_user_struct(data, inviter_id)
       inviter_u['invites'] += 1
       current_invites_inviter = inviter_u['invites']
       try:
         bot.send_message(
             inviter_id,
-            f'🎉 یک نفر با لینک دعوت شما وارد ربات شد!\n\n👥 تعداد کل دعوت‌های'
-            f' شما: {current_invites_inviter} نفر',
+            '🎉 یک نفر با لینک دعوت شما وارد ربات شد!\n\n'
+            f'👥 تعداد کل دعوت‌های شما: {current_invites_inviter} نفر',
         )
       except Exception:
         pass
 
-  u['state'] = None
-  u['waiting_for_code'] = False
   save_data(data)
 
   if not check_membership(numeric_user_id):
     bot.send_message(
         message.chat.id,
-        '⚠️ برای استفاده از ربات، ابتدا باید در کانال‌های ما عضو شوید!\n\nپس از'
-        ' عضویت در تمام کانال‌ها، روی دکمه‌ی «بررسی عضویت» بزنید:',
+        '⚠️ برای استفاده از ربات، ابتدا باید در کانال‌های ما عضو شوید!\n\n'
+        'پس از عضویت در تمام کانال‌ها، روی دکمه‌ی «بررسی عضویت» بزنید:',
         reply_markup=not_joined_markup(),
     )
     return
@@ -386,7 +422,7 @@ def callback_check_join(call):
   user_id = call.from_user.id
   if check_membership(user_id):
     bot.answer_callback_query(
-        call.id, '✅ تایید شد! حالا می‌‌تونید از ربات استفاده کنید.'
+        call.id, '✅ تایید شد! حالا می‌تونید از ربات استفاده کنید.'
     )
     try:
       bot.delete_message(call.message.chat.id, call.message.message_id)
@@ -403,439 +439,458 @@ def callback_check_join(call):
     )
 
 
-@bot.callback_query_handler(
-    func=lambda call: call.data.startswith(('amz_', 'select_plan:', 'cfg_', 'apply_discount', 'pay_card', 'copy_', 'send_receipt', 'cancel_order', 'back_to_', 'my_services', 'admin_approve:', 'admin_reject:'))
-)
-def handle_gaming_callbacks(call):
+@bot.callback_query_handler(func=lambda call: True)
+def handle_callbacks(call):
+  user_id = str(call.from_user.id)
   numeric_user_id = call.from_user.id
-  user_id = str(numeric_user_id)
   chat_id = call.message.chat.id
-  msg_id = call.message.message_id
-
-  if not check_membership(numeric_user_id):
-    bot.answer_callback_query(
-        call.id, '⚠️ ابتدا در کانال‌ها عضو شوید.', show_alert=True
-    )
-    return
+  cb_data = call.data
 
   data = load_data()
-  u = ensure_user_schema(data, user_id)
-  cb = call.data
+  u = ensure_user_struct(data, user_id)
 
-  # تایید یا رد رسید توسط ادمین
-  if cb.startswith('admin_approve:') or cb.startswith('admin_reject:'):
-    if numeric_user_id != ADMIN_ID:
-      bot.answer_callback_query(call.id, '❌ دسترسی ندارید.', show_alert=True)
-      return
+  if cb_data == 'back_main':
+    u['state'] = None
+    save_data(data)
+    try:
+      bot.delete_message(chat_id, call.message.message_id)
+    except Exception:
+      pass
+    bot.send_message(
+        chat_id, '🏠 منوی اصلی:', reply_markup=main_menu(numeric_user_id)
+    )
+    bot.answer_callback_query(call.id)
+    return
 
-    action, target_uid, order_id = cb.split(':', 2)
-    target_u = ensure_user_schema(data, target_uid)
-    draft = target_u.get('draft_order')
-
-    if action == 'admin_approve':
-      admin_pending_delivery[str(ADMIN_ID)] = {
-          'target_user_id': target_uid,
-          'order_id': order_id,
-          'draft': draft,
-      }
-      save_data(data)
-      bot.answer_callback_query(call.id, '✅ رسید تایید شد!')
-      try:
-        bot.edit_message_reply_markup(chat_id=chat_id, message_id=msg_id, reply_markup=None)
-      except Exception:
-        pass
+  if cb_data == 'gaming_service_menu':
+    u['state'] = None
+    save_data(data)
+    try:
+      bot.edit_message_text(
+          render_gaming_intro_text(),
+          chat_id,
+          call.message.message_id,
+          reply_markup=gaming_entry_markup(),
+      )
+    except Exception:
       bot.send_message(
           chat_id,
-          f'✅ رسید کاربر `{target_uid}` (سفارش `{order_id}`) تایید شد.\n'
-          '📎 اکنون فایل کانفیگ آمنزیا گیمینگ (یا پیام کانفیگ) را ارسال کنید تا مستقیم برای کاربر فرستاده شود:',
+          render_gaming_intro_text(),
+          reply_markup=gaming_entry_markup(),
       )
-      bot.send_message(
-          int(target_uid),
-          '✅ رسید پرداخت شما تایید شد! در حال آماده‌سازی و ارسال فایل کانفیگ شما هستیم...',
-      )
-    else:
-      target_u['state'] = None
-      target_u['draft_order'] = None
-      save_data(data)
-      bot.answer_callback_query(call.id, '❌ رسید رد شد.')
-      try:
-        bot.edit_message_reply_markup(chat_id=chat_id, message_id=msg_id, reply_markup=None)
-      except Exception:
-        pass
-      bot.send_message(
-          int(target_uid),
-          '❌ رسید ارسالی شما توسط مدیریت تایید نشد. در صورت نیاز مجدداً از بخش خرید سرویس گیمینگ اقدام کنید.',
-      )
+    bot.answer_callback_query(call.id)
     return
 
-  if cb == 'amz_intro':
-    u['state'] = None
+  if cb_data == 'my_services':
     save_data(data)
-    text = (
-        'آمنزیا وایرگارد | amneziawg 🆕 \n'
-        'نرم افزار amneziawg\n\n'
-        'جدیدترین پروتکل گیمینگ دنیا برای اولین بار \n'
-        'کاهش پینگ و جیتر, آنتی پکت لاست اختصاصی \n'
-        'مولتی لوکیشن گیمینگ ترکیه 🇹🇷 آلمان 🇩🇪 '
+    bot.send_message(
+        chat_id,
+        render_my_services_text(u['services']),
+        reply_markup=gaming_entry_markup(),
     )
     bot.answer_callback_query(call.id)
-    try:
-      bot.edit_message_text(
-          text, chat_id=chat_id, message_id=msg_id, reply_markup=amnezia_plans_markup()
-      )
-    except Exception:
-      bot.send_message(chat_id, text, reply_markup=amnezia_plans_markup())
     return
 
-  if cb == 'back_to_gaming_entry':
+  if cb_data == 'awg_info':
     u['state'] = None
     save_data(data)
-    text = (
-        'آمنزیا وایرگارد | amneziawg  \n'
-        '⬅جدیدترین پروتکل گیمینگ , غول گیمینگ جدید\n'
-        'پایداری 100 درصد , کاهش پینگ و پکت لاست\n'
-        'سبک ترین پروتکل , ریجستر خدااا , فول هدشات'
-    )
-    bot.answer_callback_query(call.id)
     try:
       bot.edit_message_text(
-          text,
-          chat_id=chat_id,
-          message_id=msg_id,
-          reply_markup=gaming_service_entry_markup(),
+          render_awg_plans_text(),
+          chat_id,
+          call.message.message_id,
+          reply_markup=awg_plans_markup(),
       )
     except Exception:
       bot.send_message(
-          chat_id, text, reply_markup=gaming_service_entry_markup()
+          chat_id, render_awg_plans_text(), reply_markup=awg_plans_markup()
       )
-    return
-
-  if cb == 'back_to_plans':
-    u['state'] = None
-    save_data(data)
-    text = (
-        'آمنزیا وایرگارد | amneziawg 🆕 \n'
-        'نرم افزار amneziawg\n\n'
-        'جدیدترین پروتکل گیمینگ دنیا برای اولین بار \n'
-        'کاهش پینگ و جیتر, آنتی پکت لاست اختصاصی \n'
-        'مولتی لوکیشن گیمینگ ترکیه 🇹🇷 آلمان 🇩🇪 '
-    )
     bot.answer_callback_query(call.id)
-    try:
-      bot.edit_message_text(
-          text, chat_id=chat_id, message_id=msg_id, reply_markup=amnezia_plans_markup()
-      )
-    except Exception:
-      bot.send_message(chat_id, text, reply_markup=amnezia_plans_markup())
     return
 
-  if cb == 'my_services':
-    bot.answer_callback_query(call.id)
-    bot.send_message(chat_id, render_my_services_text(u))
-    return
-
-  if cb.startswith('select_plan:'):
-    plan_key = cb.split(':', 1)[1]
+  if cb_data.startswith('select_plan:'):
+    plan_key = cb_data.split(':', 1)[1]
     if plan_key not in PLANS:
-      bot.answer_callback_query(call.id, 'پلن نامعتبر است.', show_alert=True)
-      return
-    plan = PLANS[plan_key]
-    u['draft_order'] = {
-        'plan_key': plan_key,
-        'config_name': generate_random_config_name(),
-        'is_random': True,
-        'discount_code': None,
-        'final_price': plan['price'],
-    }
-    u['state'] = None
-    save_data(data)
-
-    text = (
-        'نام کانفیگ\n'
-        f"🎁 پلن: {plan['plan_title']}\n"
-        f"📦 حجم: {plan['gb']} گیگ\n"
-        f"⏳ مدت اعتبار: {plan['days']} روز\n"
-        f"💰 مبلغ قابل پرداخت: {format_toman(plan['price'])}\n\n"
-        'می‌توانید نام کانفیگ را خودتان مشخص کنید یا اجازه بدهید ربات نام رندوم بسازد.'
-    )
-    bot.answer_callback_query(call.id)
-    try:
-      bot.edit_message_text(
-          text,
-          chat_id=chat_id,
-          message_id=msg_id,
-          reply_markup=config_name_choice_markup(plan_key),
-      )
-    except Exception:
-      bot.send_message(
-          chat_id, text, reply_markup=config_name_choice_markup(plan_key)
-      )
-    return
-
-  if cb.startswith('cfg_default:'):
-    plan_key = cb.split(':', 1)[1]
-    if plan_key not in PLANS:
-      bot.answer_callback_query(call.id, 'پلن نامعتبر است.', show_alert=True)
-      return
-    plan = PLANS[plan_key]
-    u['draft_order'] = {
-        'plan_key': plan_key,
-        'config_name': generate_random_config_name(),
-        'is_random': True,
-        'discount_code': None,
-        'final_price': plan['price'],
-    }
-    u['state'] = None
-    save_data(data)
-    bot.answer_callback_query(call.id, '🎲 نام پیش‌فرض انتخاب شد.')
-    send_confirm_screen(chat_id, u, message_id=msg_id, edit=True)
-    return
-
-  if cb.startswith('cfg_custom:'):
-    plan_key = cb.split(':', 1)[1]
-    if plan_key not in PLANS:
-      bot.answer_callback_query(call.id, 'پلن نامعتبر است.', show_alert=True)
+      bot.answer_callback_query(call.id, '❌ پلن نامعتبر است.', show_alert=True)
       return
     plan = PLANS[plan_key]
     u['draft_order'] = {
         'plan_key': plan_key,
         'config_name': None,
-        'is_random': False,
+        'is_random_name': True,
         'discount_code': None,
+        'discount': 0,
         'final_price': plan['price'],
     }
-    u['state'] = 'waiting_custom_name'
-    save_data(data)
-    bot.answer_callback_query(call.id)
-    bot.send_message(
-        chat_id,
-        '✏️ لطفاً نام دلخواه خود را برای کانفیگ (بدون فاصله یا کاراکتر خاص، مثلاً `mani_cod`) ارسال کنید:',
-    )
-    return
-
-  if cb == 'apply_discount':
-    if not u.get('draft_order'):
-      bot.answer_callback_query(call.id, 'ابتدا یک پلن انتخاب کنید.', show_alert=True)
-      return
-    u['state'] = 'waiting_discount'
-    save_data(data)
-    bot.answer_callback_query(call.id)
-    bot.send_message(chat_id, '🏷️ لطفاً کد تخفیف خود را وارد کنید:')
-    return
-
-  if cb == 'pay_card':
-    if not u.get('draft_order'):
-      bot.answer_callback_query(call.id, 'ابتدا یک پلن انتخاب کنید.', show_alert=True)
-      return
     u['state'] = None
     save_data(data)
-    bot.answer_callback_query(call.id)
-    send_card_payment_screen(chat_id, u, message_id=msg_id, edit=True)
-    return
-
-  if cb == 'copy_card':
-    bot.answer_callback_query(call.id, f'شماره کارت: {CARD_NUMBER}', show_alert=True)
-    bot.send_message(chat_id, f'`{CARD_NUMBER}`', parse_mode='Markdown')
-    return
-
-  if cb == 'copy_amount':
-    draft = u.get('draft_order')
-    amount = draft['final_price'] if draft else 0
-    bot.answer_callback_query(
-        call.id, f'مبلغ: {int(amount):,} تومان', show_alert=True
-    )
-    bot.send_message(chat_id, f'`{int(amount)}`', parse_mode='Markdown')
-    return
-
-  if cb == 'send_receipt':
-    if not u.get('draft_order'):
-      bot.answer_callback_query(call.id, 'سفارش فعالی یافت نشد.', show_alert=True)
-      return
-    u['state'] = 'waiting_receipt'
-    save_data(data)
-    bot.answer_callback_query(call.id)
-    bot.send_message(
-        chat_id,
-        '📸 لطفاً عکس رسید کارت‌به‌کارت را همین‌جا ارسال کنید تا توسط مدیریت بررسی شود:',
-    )
-    return
-
-  if cb == 'back_to_confirm':
-    if not u.get('draft_order'):
-      bot.answer_callback_query(call.id)
-      return
-    u['state'] = None
-    save_data(data)
-    bot.answer_callback_query(call.id)
-    send_confirm_screen(chat_id, u, message_id=msg_id, edit=True)
-    return
-
-  if cb == 'cancel_order':
-    u['state'] = None
-    u['draft_order'] = None
-    save_data(data)
-    bot.answer_callback_query(call.id, '❌ سفارش لغو شد.')
     try:
       bot.edit_message_text(
-          '❌ خرید سرویس لغو شد. در صورت نیاز دوباره از منو اقدام کنید.',
-          chat_id=chat_id,
-          message_id=msg_id,
+          render_plan_config_text(plan),
+          chat_id,
+          call.message.message_id,
+          reply_markup=config_name_choice_markup(plan_key),
       )
     except Exception:
-      bot.send_message(chat_id, '❌ خرید سرویس لغو شد.')
+      bot.send_message(
+          chat_id,
+          render_plan_config_text(plan),
+          reply_markup=config_name_choice_markup(plan_key),
+      )
+    bot.answer_callback_query(call.id)
+    return
+
+  if cb_data.startswith('cfg_default:'):
+    plan_key = cb_data.split(':', 1)[1]
+    if plan_key not in PLANS:
+      bot.answer_callback_query(call.id, '❌ پلن نامعتبر است.', show_alert=True)
+      return
+    plan = PLANS[plan_key]
+    random_cfg = generate_random_config_name()
+    order_id = f'ORD{numeric_user_id}{int(datetime.now().timestamp())}'
+
+    order_obj = {
+        'order_id': order_id,
+        'user_id': user_id,
+        'username': call.from_user.username or 'ندارد',
+        'full_name': call.from_user.full_name or 'کاربر',
+        'plan_key': plan_key,
+        'config_name': random_cfg,
+        'is_random_name': True,
+        'discount_code': None,
+        'discount': 0,
+        'final_price': plan['price'],
+        'status': 'awaiting_payment',
+    }
+    u['draft_order'] = order_obj
+    u['pending_orders'][order_id] = order_obj
+    u['state'] = None
+    save_data(data)
+
+    try:
+      bot.edit_message_text(
+          render_checkout_text(order_obj),
+          chat_id,
+          call.message.message_id,
+          reply_markup=checkout_markup(order_id, order_obj['final_price']),
+      )
+    except Exception:
+      bot.send_message(
+          chat_id,
+          render_checkout_text(order_obj),
+          reply_markup=checkout_markup(order_id, order_obj['final_price']),
+      )
+    bot.answer_callback_query(call.id, '🎲 نام رندوم انتخاب شد.')
+    return
+
+  if cb_data.startswith('cfg_custom:'):
+    plan_key = cb_data.split(':', 1)[1]
+    if plan_key not in PLANS:
+      bot.answer_callback_query(call.id, '❌ پلن نامعتبر است.', show_alert=True)
+      return
+    u['draft_order'] = {
+        'plan_key': plan_key,
+        'config_name': None,
+        'is_random_name': False,
+        'discount_code': None,
+        'discount': 0,
+        'final_price': PLANS[plan_key]['price'],
+    }
+    u['state'] = f'awaiting_custom_name:{plan_key}'
+    save_data(data)
+
+    bot.send_message(
+        chat_id,
+        '✏️ لطفاً <b>نام دلخواه کانفیگ</b> را بفرستید (فقط حروف انگلیسی،'
+        ' اعداد و `_` یا `-`، بین ۳ تا ۲۰ کاراکتر):\n'
+        'مثال: <code>mani_codm_1</code>',
+    )
+    bot.answer_callback_query(call.id)
+    return
+
+  if cb_data.startswith('discount_ask:'):
+    order_id = cb_data.split(':', 1)[1]
+    if order_id not in u['pending_orders']:
+      bot.answer_callback_query(
+          call.id, '❌ سفارش یافت نشد.', show_alert=True
+      )
+      return
+    u['state'] = f'awaiting_discount:{order_id}'
+    save_data(data)
+    bot.send_message(
+        chat_id,
+        '🎟 لطفاً <b>کد تخفیف</b> خود را ارسال کنید:',
+    )
+    bot.answer_callback_query(call.id)
+    return
+
+  if cb_data.startswith('pay_card:'):
+    order_id = cb_data.split(':', 1)[1]
+    order = u['pending_orders'].get(order_id)
+    if not order:
+      bot.answer_callback_query(
+          call.id, '❌ سفارش یافت نشد.', show_alert=True
+      )
+      return
+    u['state'] = None
+    save_data(data)
+
+    try:
+      bot.edit_message_text(
+          render_card_payment_text(order),
+          chat_id,
+          call.message.message_id,
+          reply_markup=card_payment_markup(order_id),
+      )
+    except Exception:
+      bot.send_message(
+          chat_id,
+          render_card_payment_text(order),
+          reply_markup=card_payment_markup(order_id),
+      )
+    bot.answer_callback_query(call.id)
+    return
+
+  if cb_data.startswith('copy_card:'):
+    bot.answer_callback_query(
+        call.id,
+        f'💳 شماره کارت: {CARD_NUMBER}\n(برای کپی سریع روی عدد زیر بزنید)',
+        show_alert=True,
+    )
+    bot.send_message(chat_id, f'💳 شماره کارت:\n<code>{CARD_NUMBER}</code>')
+    return
+
+  if cb_data.startswith('copy_amount:'):
+    order_id = cb_data.split(':', 1)[1]
+    order = u['pending_orders'].get(order_id)
+    if not order:
+      bot.answer_callback_query(call.id, '❌ سفارش یافت نشد.', show_alert=True)
+      return
+    amount = order['final_price']
+    bot.answer_callback_query(
+        call.id,
+        f'💵 مبلغ قابل پرداخت: {amount:,} تومان',
+        show_alert=True,
+    )
+    bot.send_message(chat_id, f'💵 مبلغ (تومان):\n<code>{amount}</code>')
+    return
+
+  if cb_data.startswith('send_receipt:'):
+    order_id = cb_data.split(':', 1)[1]
+    if order_id not in u['pending_orders']:
+      bot.answer_callback_query(call.id, '❌ سفارش یافت نشد.', show_alert=True)
+      return
+    u['state'] = f'awaiting_receipt_photo:{order_id}'
+    save_data(data)
+    bot.send_message(
+        chat_id,
+        '📸 لطفاً <b>عکس رسید پرداخت</b> را همین‌جا ارسال کنید تا برای بررسی'
+        ' مدیریت ثبت شود:',
+    )
+    bot.answer_callback_query(call.id)
+    return
+
+  # تایید یا رد سفارش توسط ادمین
+  if cb_data.startswith('admin_approve:') or cb_data.startswith('admin_reject:'):
+    if numeric_user_id != ADMIN_ID:
+      bot.answer_callback_query(
+          call.id, '❌ فقط ادمین اجازه این کار را دارد.', show_alert=True
+      )
+      return
+
+    action, target_uid, order_id = cb_data.split(':', 2)
+    target_u = ensure_user_struct(data, target_uid)
+    order = target_u['pending_orders'].get(order_id)
+
+    if not order:
+      bot.answer_callback_query(
+          call.id, '⚠️ این سفارش قبلاً پردازش شده است.', show_alert=True
+      )
+      return
+
+    plan = PLANS[order['plan_key']]
+
+    if action == 'admin_reject':
+      order['status'] = 'rejected'
+      save_data(data)
+      try:
+        bot.edit_message_caption(
+            chat_id,
+            call.message.message_id,
+            caption=(call.message.caption or '') + '\n\n❌ <b>رد شد توسط ادمین</b>',
+        )
+      except Exception:
+        pass
+      try:
+        bot.send_message(
+            int(target_uid),
+            f'❌ رسید سفارش <code>{order_id}</code> تایید نشد. در صورت نیاز'
+            ' با پشتیبانی @Ssmmssllpp در ارتباط باشید.',
+        )
+      except Exception:
+        pass
+      bot.answer_callback_query(call.id, '❌ سفارش رد شد.')
+      return
+
+    # تایید سفارش توسط ادمین و ورود به حالت دریافت فایل کانفیگ برای ارسال به کاربر
+    order['status'] = 'approved_awaiting_file'
+    u['state'] = f'admin_sending_file:{target_uid}:{order_id}'
+    save_data(data)
+
+    try:
+      bot.edit_message_caption(
+          chat_id,
+          call.message.message_id,
+          caption=(call.message.caption or '')
+          + '\n\n✅ <b>تایید شد! در انتظار ارسال فایل کانفیگ توسط ادمین...</b>',
+      )
+    except Exception:
+      pass
+
+    try:
+      bot.send_message(
+          int(target_uid),
+          '✅ <b>رسید پرداخت شما تایید شد!</b>\n\n'
+          f'📦 پلن: <b>{plan["title"]}</b>\n'
+          f'🪪 نام کانفیگ: <code>{order["config_name"]}</code>\n'
+          '⏳ فایل اختصاصی AmneziaWG شما در حال آماده‌سازی و ارسال است...',
+      )
+    except Exception:
+      pass
+
+    bot.send_message(
+        chat_id,
+        '📎 <b>تایید شد!</b> اکنون فایل کانفیگ AmneziaWG (مثلاً'
+        f' <code>{order["config_name"]}.conf</code> یا <code>.vpn</code>) را'
+        f' برای کاربر <code>{target_uid}</code> ارسال کنید تا بلافاصله برای'
+        ' او فرستاده شود:',
+    )
+    bot.answer_callback_query(call.id, '✅ تایید شد. فایل را بفرستید.')
     return
 
 
-# دریافت رسید (عکس یا سند) زمانی که کاربر در وضعیت waiting_receipt است
-@bot.message_handler(
-    content_types=['photo', 'document'],
-    func=lambda m: True,
-)
-def handle_receipt_media(message):
+@bot.message_handler(content_types=['photo'])
+def handle_photo(message):
+  user_id = str(message.from_user.id)
+  numeric_user_id = message.from_user.id
+  data = load_data()
+  u = ensure_user_struct(data, user_id)
+
+  state = u.get('state') or ''
+  if state.startswith('awaiting_receipt_photo:'):
+    order_id = state.split(':', 1)[1]
+    order = u['pending_orders'].get(order_id)
+    if not order:
+      u['state'] = None
+      save_data(data)
+      bot.send_message(message.chat.id, '❌ سفارش فعالی پیدا نشد.')
+      return
+
+    order['status'] = 'pending_admin_review'
+    u['state'] = None
+    save_data(data)
+
+    plan = PLANS[order['plan_key']]
+    photo_id = message.photo[-1].file_id
+
+    bot.send_message(
+        message.chat.id,
+        '⏳ <b>رسید شما دریافت شد و در حال بررسی است.</b>\n'
+        'لطفاً منتظر تایید مدیریت بمانید؛ پس از تایید، فایل سرویس بلافاصله'
+        ' برای شما ارسال می‌شود.',
+        reply_markup=main_menu(numeric_user_id),
+    )
+
+    admin_markup = InlineKeyboardMarkup(row_width=2)
+    admin_markup.add(
+        InlineKeyboardButton(
+            '✅ تایید رسید و ارسال فایل',
+            callback_data=f'admin_approve:{user_id}:{order_id}',
+        ),
+        InlineKeyboardButton(
+            '❌ رد رسید',
+            callback_data=f'admin_reject:{user_id}:{order_id}',
+        ),
+    )
+
+    caption = (
+        '🧾 <b>رسید جدید خرید سرویس گمینگ (AmneziaWG)</b>\n\n'
+        f'🆔 کد سفارش: <code>{order_id}</code>\n'
+        f'👤 کاربر: <b>{order["full_name"]}</b> (@{order["username"]}) |'
+        f' <code>{user_id}</code>\n'
+        f'📦 پلن: <b>{plan["title"]}</b> ({plan["volume_gb"]:g} گیگ /'
+        f' {plan["days"]} روز)\n'
+        f'🪪 نام کانفیگ: <code>{order["config_name"]}</code>\n'
+        f'💰 مبلغ پرداختی: <b>{format_toman(order["final_price"])}</b>'
+    )
+    bot.send_photo(
+        ADMIN_ID, photo_id, caption=caption, reply_markup=admin_markup
+    )
+
+
+@bot.message_handler(content_types=['document'])
+def handle_document(message):
   numeric_user_id = message.from_user.id
   user_id = str(numeric_user_id)
   data = load_data()
-  u = ensure_user_schema(data, user_id)
+  u = ensure_user_struct(data, user_id)
 
-  if u.get('state') != 'waiting_receipt' or not u.get('draft_order'):
-    return
+  state = u.get('state') or ''
+  if numeric_user_id == ADMIN_ID and state.startswith('admin_sending_file:'):
+    _, target_uid, order_id = state.split(':', 2)
+    target_u = ensure_user_struct(data, target_uid)
+    order = target_u['pending_orders'].get(order_id)
 
-  draft = u['draft_order']
-  plan = PLANS.get(draft['plan_key'])
-  if not plan:
-    return
+    if not order:
+      u['state'] = None
+      save_data(data)
+      bot.send_message(message.chat.id, '❌ سفارش مورد نظر یافت نشد.')
+      return
 
-  order_id = f'ORD{int(datetime.now().timestamp())}{random.randint(10, 99)}'
-  u['state'] = None
-  save_data(data)
+    plan = PLANS[order['plan_key']]
+    doc = message.document
+    now = datetime.now()
+    expires_at = now + timedelta(days=plan['days'])
 
-  bot.send_message(
-      message.chat.id,
-      '⏳ رسید شما ثبت شد و در حال بررسی توسط مدیریت است. لطفاً منتظر تایید بمانید.',
-      reply_markup=main_menu(numeric_user_id),
-  )
+    service_record = {
+        'order_id': order_id,
+        'plan_key': order['plan_key'],
+        'plan_title': plan['title'],
+        'config_name': order['config_name'],
+        'total_gb': float(plan['volume_gb']),
+        'used_gb': 0.0,
+        'created_at': now.isoformat(),
+        'expires_at': expires_at.isoformat(),
+        'file_id': doc.file_id,
+    }
+    target_u['services'].append(service_record)
+    order['status'] = 'completed'
+    u['state'] = None
+    save_data(data)
 
-  username_str = (
-      f'@{message.from_user.username}'
-      if message.from_user.username
-      else 'ندارد'
-  )
-  caption = (
-      '🧾 رسید جدید خرید سرویس گیمینگ\n'
-      f'🆔 کد سفارش: `{order_id}`\n'
-      f'👤 کاربر: `{user_id}` ({username_str})\n'
-      f"📦 پلن: {plan['plan_title']}\n"
-      f"🪪 نام کانفیگ: {draft.get('config_name', '🎲 رندوم')}\n"
-      f"💰 مبلغ: {format_toman(draft.get('final_price', plan['price']))}"
-  )
-
-  admin_markup = InlineKeyboardMarkup(row_width=2)
-  admin_markup.add(
-      InlineKeyboardButton(
-          '✅ تایید و ارسال فایل',
-          callback_data=f'admin_approve:{user_id}:{order_id}',
-      ),
-      InlineKeyboardButton(
-          '❌ رد رسید',
-          callback_data=f'admin_reject:{user_id}:{order_id}',
-      ),
-  )
-
-  try:
-    if message.content_type == 'photo':
-      file_id = message.photo[-1].file_id
-      bot.send_photo(
-          ADMIN_ID,
-          file_id,
-          caption=caption,
-          parse_mode='Markdown',
-          reply_markup=admin_markup,
-      )
-    elif message.content_type == 'document':
-      file_id = message.document.file_id
-      bot.send_document(
-          ADMIN_ID,
-          file_id,
-          caption=caption,
-          parse_mode='Markdown',
-          reply_markup=admin_markup,
-      )
-  except Exception:
-    pass
-
-
-# دریافت فایل یا متن کانفیگ از ادمین پس از تایید رسید
-@bot.message_handler(
-    content_types=['document', 'photo', 'text'],
-    func=lambda m: str(m.from_user.id) == str(ADMIN_ID)
-    and str(m.from_user.id) in admin_pending_delivery,
-)
-def handle_admin_deliver_config(message):
-  admin_key = str(ADMIN_ID)
-  pending = admin_pending_delivery.pop(admin_key, None)
-  if not pending:
-    return
-
-  target_uid = pending['target_user_id']
-  order_id = pending['order_id']
-  draft = pending.get('draft') or {}
-  plan = PLANS.get(draft.get('plan_key', '5g'), PLANS['5g'])
-
-  data = load_data()
-  target_u = ensure_user_schema(data, target_uid)
-
-  now = datetime.now()
-  expires_at = (now + timedelta(days=plan['days'])).isoformat()
-  cfg_name = draft.get('config_name') or generate_random_config_name()
-
-  target_u['services'].append({
-      'order_id': order_id,
-      'plan_key': draft.get('plan_key', '5g'),
-      'plan_title': plan['plan_title'],
-      'config_name': cfg_name,
-      'total_gb': plan['gb'],
-      'used_gb': 0.0,
-      'days': plan['days'],
-      'created_at': now.isoformat(),
-      'expires_at': expires_at,
-  })
-  target_u['draft_order'] = None
-  save_data(data)
-
-  try:
-    bot.send_message(
-        int(target_uid),
-        '✅ خرید شما تایید شد! سرویس آمنزیا وایرگارد شما فعال گردید و فایل کانفیگ در ادامه ارسال می‌شود:\n'
-        f'🪪 نام کانفیگ: `{cfg_name}`\n'
-        f"📦 حجم: {plan['gb']} گیگ\n"
-        f"⏳ مدت اعتبار: {plan['days']} روز",
-        parse_mode='Markdown',
-    )
-    if message.content_type == 'document':
+    try:
       bot.send_document(
           int(target_uid),
-          message.document.file_id,
-          caption=f'🎁 فایل کانفیگ AmneziaWG ({cfg_name})',
+          doc.file_id,
+          caption=(
+              '🎉 <b>سرویس گمینگ AmneziaWG شما فعال و تحویل داده شد!</b>\n\n'
+              f'📦 پلن: <b>{plan["title"]}</b>\n'
+              f'📊 حجم کل: <b>{plan["volume_gb"]:g} گیگ</b>\n'
+              f'⏳ مدت اعتبار: <b>{plan["days"]} روز</b>\n'
+              f'🪪 نام کانفیگ: <code>{order["config_name"]}</code>\n\n'
+              '💡 برای مشاهده حجم و زمان باقیمانده، وارد بخش'
+              ' «🎮 خرید سرویس گمینگ 🎮» و سپس «📦 سرویس‌های من» شوید.'
+          ),
       )
-    elif message.content_type == 'photo':
-      bot.send_photo(
-          int(target_uid),
-          message.photo[-1].file_id,
-          caption=f'🎁 کانفیگ AmneziaWG ({cfg_name})',
-      )
-    else:
       bot.send_message(
-          int(target_uid),
-          f'🎁 کانفیگ AmneziaWG ({cfg_name}):\n\n`{message.text}`',
-          parse_mode='Markdown',
+          message.chat.id,
+          f'✅ فایل کانفیگ با موفقیت برای کاربر <code>{target_uid}</code>'
+          ' ارسال شد و سرویس در بخش «سرویس‌های من» او ثبت گردید.',
       )
-    bot.send_message(
-        ADMIN_ID,
-        f'✅ فایل/کانفیگ با موفقیت برای کاربر `{target_uid}` ارسال و سرویس در «سرویس‌های من» ثبت شد.',
-        parse_mode='Markdown',
-    )
-  except Exception as e:
-    bot.send_message(ADMIN_ID, f'⚠️ خطا در ارسال فایل به کاربر: {e}')
+    except Exception as e:
+      bot.send_message(
+          message.chat.id, f'⚠️ خطا در ارسال فایل به کاربر: <code>{e}</code>'
+      )
 
 
 @bot.message_handler(func=lambda message: True)
@@ -845,8 +900,7 @@ def handle(message):
   text = message.text or ''
 
   data = load_data()
-  u = ensure_user_schema(data, user_id)
-  save_data(data)
+  u = ensure_user_struct(data, user_id)
 
   if not check_membership(numeric_user_id):
     bot.send_message(
@@ -859,10 +913,10 @@ def handle(message):
   current_invites = u.get('invites', 0)
 
   menu_buttons = [
+      '🎮 خرید سرویس گمینگ 🎮',
       '🔄 بروزرسانی منو',
       '🔸️خرید اکانت شخصی🔸️',
       '🔥کد اکانت رایگان🔥',
-      '🎮 خرید سرویس گیمینگ',
       '🎁 اکانت ۸ فول رایگان🎁',
       '🎁 اکانت ۳ متیک رایگان🎁',
       '🎁 اکانت ۱۱ متیک رایگان🎁',
@@ -893,60 +947,84 @@ def handle(message):
       '📊 اطلاعات و آمار ربات (ادمین)',
   ]
 
-  # اگر کاربر در حال وارد کردن نام دلخواه کانفیگ است
-  if u.get('state') == 'waiting_custom_name' and text not in menu_buttons:
-    clean_name = text.strip()
-    if len(clean_name) < 2 or len(clean_name) > 32:
-      bot.send_message(
-          message.chat.id,
-          '⚠️ نام کانفیگ باید بین ۲ تا ۳۲ کاراکتر باشد. لطفاً دوباره ارسال کنید:',
-      )
-      return
-    if u.get('draft_order'):
-      u['draft_order']['config_name'] = clean_name
-      u['draft_order']['is_random'] = False
+  # اگر کاربر روی یکی از دکمه‌های اصلی منو زد، وضعیت‌های متنی قبلی را پاک کن
+  if text in menu_buttons:
     u['state'] = None
     save_data(data)
-    send_confirm_screen(message.chat.id, u)
-    return
 
-  # اگر کاربر در حال وارد کردن کد تخفیف است
-  if u.get('state') == 'waiting_discount' and text not in menu_buttons:
-    code = text.strip().upper()
-    draft = u.get('draft_order')
-    if draft and draft['plan_key'] in PLANS:
-      base_price = PLANS[draft['plan_key']]['price']
-      if code in DISCOUNT_CODES:
-        disc = DISCOUNT_CODES[code]
-        if disc['type'] == 'percent':
-          final_price = max(
-              0, int(base_price * (100 - disc['value']) / 100)
-          )
-        else:
-          final_price = max(0, int(base_price - disc['value']))
-        draft['discount_code'] = code
-        draft['final_price'] = final_price
-        u['state'] = None
-        save_data(data)
-        bot.send_message(
-            message.chat.id,
-            f'✅ کد تخفیف `{code}` اعمال شد!',
-            parse_mode='Markdown',
-        )
-        send_confirm_screen(message.chat.id, u)
-      else:
-        bot.send_message(
-            message.chat.id,
-            '❌ کد تخفیف وارد شده معتبر نیست. یک کد صحیح بفرستید یا از دکمه‌های زیر استفاده کنید:',
-            reply_markup=confirm_purchase_markup(draft['final_price']),
-        )
-    return
+  # هندل کردن حالت‌های گفتگویی (نام دلخواه کانفیگ / کد تخفیف)
+  state = u.get('state') or ''
 
-  # اگر کاربر منتظر ارسال عکس رسید است ولی متن فرستاده
-  if u.get('state') == 'waiting_receipt' and text not in menu_buttons:
+  if state.startswith('awaiting_custom_name:'):
+    plan_key = state.split(':', 1)[1]
+    clean_name = text.strip()
+    valid_chars = set(string.ascii_letters + string.digits + '_-')
+    if not (3 <= len(clean_name) <= 20) or not set(clean_name).issubset(
+        valid_chars
+    ):
+      bot.send_message(
+          message.chat.id,
+          '❌ نام کانفیگ باید بین ۳ تا ۲۰ کاراکتر و فقط شامل حروف انگلیسی،'
+          ' اعداد، `_` یا `-` باشد. لطفاً دوباره بفرستید:',
+      )
+      return
+
+    plan = PLANS[plan_key]
+    order_id = f'ORD{numeric_user_id}{int(datetime.now().timestamp())}'
+    order_obj = {
+        'order_id': order_id,
+        'user_id': user_id,
+        'username': message.from_user.username or 'ندارد',
+        'full_name': message.from_user.full_name or 'کاربر',
+        'plan_key': plan_key,
+        'config_name': clean_name,
+        'is_random_name': False,
+        'discount_code': None,
+        'discount': 0,
+        'final_price': plan['price'],
+        'status': 'awaiting_payment',
+    }
+    u['draft_order'] = order_obj
+    u['pending_orders'][order_id] = order_obj
+    u['state'] = None
+    save_data(data)
+
     bot.send_message(
         message.chat.id,
-        '⚠️ لطفاً عکس رسید پرداخت را ارسال کنید (نه متن).',
+        render_checkout_text(order_obj),
+        reply_markup=checkout_markup(order_id, order_obj['final_price']),
+    )
+    return
+
+  if state.startswith('awaiting_discount:'):
+    order_id = state.split(':', 1)[1]
+    order = u['pending_orders'].get(order_id)
+    if not order:
+      u['state'] = None
+      save_data(data)
+      bot.send_message(message.chat.id, '❌ سفارش پیدا نشد.')
+      return
+
+    plan = PLANS[order['plan_key']]
+    applied_code, discount_amt, final_amt = apply_discount(plan['price'], text)
+    if applied_code is None:
+      bot.send_message(
+          message.chat.id,
+          '❌ کد تخفیف نامعتبر است. کد صحیح را بفرستید یا روی «پرداخت» بزنید:',
+      )
+      return
+
+    order['discount_code'] = applied_code
+    order['discount'] = discount_amt
+    order['final_price'] = final_amt
+    u['state'] = None
+    save_data(data)
+
+    bot.send_message(
+        message.chat.id,
+        f'✅ کد تخفیف <code>{applied_code}</code> اعمال شد!\n\n'
+        + render_checkout_text(order),
+        reply_markup=checkout_markup(order_id, order['final_price']),
     )
     return
 
@@ -969,21 +1047,15 @@ def handle(message):
         )
       return
 
-  if text == '🎮 خرید سرویس گیمینگ':
-    u['state'] = None
-    save_data(data)
+  if text == '🎮 خرید سرویس گمینگ 🎮':
     bot.send_message(
         message.chat.id,
-        'آمنزیا وایرگارد | amneziawg  \n'
-        '⬅جدیدترین پروتکل گیمینگ , غول گیمینگ جدید\n'
-        'پایداری 100 درصد , کاهش پینگ و پکت لاست\n'
-        'سبک ترین پروتکل , ریجستر خدااا , فول هدشات',
-        reply_markup=gaming_service_entry_markup(),
+        render_gaming_intro_text(),
+        reply_markup=gaming_entry_markup(),
     )
 
   elif text == '🔄 بروزرسانی منو':
     u['waiting_for_code'] = False
-    u['state'] = None
     save_data(data)
     bot.send_message(
         message.chat.id,
