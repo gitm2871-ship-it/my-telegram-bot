@@ -4,6 +4,7 @@ import os
 import random
 import string
 import time
+from pymongo import MongoClient
 from telebot.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -20,10 +21,33 @@ CARD_HOLDER = 'میکاییل پناهی'
 REFERRAL_PACK_COUNT = 50
 REFERRAL_PACK_PRICE = 899000
 
+# اتصال به MongoDB Atlas (ترجیحاً از متغیر محیطی MONGODB_URI خوانده می‌شود)
+DEFAULT_MONGODB_URI = (
+    'mongodb+srv://Maniatish1380_db_user:TrQLPU3cr0hmojyT@cluster0.8adktj0.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0'
+)
+MONGODB_URI = os.environ.get('MONGODB_URI', '').strip() or DEFAULT_MONGODB_URI
+DB_NAME = os.environ.get('MONGODB_DB_NAME', 'mani_bot_db').strip() or 'mani_bot_db'
+COLLECTION_NAME = 'bot_state'
+DOC_ID = 'main_data'
+
 bot = telebot.TeleBot(TOKEN, parse_mode='HTML')
 
 DATA_FILE = 'users.json'
 CHANNELS = ['@cod_manii_yt', '@TRUST1_MANI']
+
+_mongo_client = None
+_mongo_collection = None
+
+
+def get_mongo_collection():
+  global _mongo_client, _mongo_collection
+  if _mongo_collection is not None:
+    return _mongo_collection
+  _mongo_client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=8000)
+  db = _mongo_client[DB_NAME]
+  _mongo_collection = db[COLLECTION_NAME]
+  return _mongo_collection
+
 
 # کدهای تخفیف پیش‌فرض (در دیتابیس هم ذخیره و مدیریت می‌شوند)
 DEFAULT_DISCOUNT_CODES = {
@@ -146,14 +170,10 @@ ALL_MENU_BUTTONS = MAIN_MENU_BUTTONS + FREE_ACCOUNT_BUTTONS + [
 ]
 
 
-def load_data():
-  if os.path.exists(DATA_FILE):
-    with open(DATA_FILE, 'r', encoding='utf-8') as f:
-      raw = json.load(f)
-  else:
-    raw = {}
+def _normalize_data(raw):
   if not isinstance(raw, dict):
     raw = {}
+  raw.pop('_id', None)
   if '_discount_codes' not in raw or not isinstance(
       raw['_discount_codes'], dict
   ):
@@ -161,9 +181,36 @@ def load_data():
   return raw
 
 
+def load_data():
+  col = get_mongo_collection()
+  doc = col.find_one({'_id': DOC_ID})
+  if doc and isinstance(doc.get('payload'), dict):
+    return _normalize_data(doc['payload'])
+
+  # مهاجرت یک‌باره از users.json محلی اگر وجود داشته باشد
+  local_data = {}
+  if os.path.exists(DATA_FILE):
+    try:
+      with open(DATA_FILE, 'r', encoding='utf-8') as f:
+        loaded = json.load(f)
+        if isinstance(loaded, dict):
+          local_data = loaded
+    except Exception:
+      local_data = {}
+
+  normalized = _normalize_data(local_data)
+  save_data(normalized)
+  return normalized
+
+
 def save_data(data):
-  with open(DATA_FILE, 'w', encoding='utf-8') as f:
-    json.dump(data, f, ensure_ascii=False, indent=2)
+  normalized = _normalize_data(data)
+  col = get_mongo_collection()
+  col.update_one(
+      {'_id': DOC_ID},
+      {'$set': {'payload': normalized, 'updated_at': datetime.now().isoformat()}},
+      upsert=True,
+  )
 
 
 def ensure_user_struct(data, user_id):
