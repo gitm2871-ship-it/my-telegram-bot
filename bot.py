@@ -19,6 +19,9 @@ CARD_HOLDER = 'میکاییل پناهی'
 REFERRAL_PACK_COUNT = 50
 REFERRAL_PACK_PRICE = 899000
 
+# اگر کدی اینجا بگذاری (مثلاً 'AMNEZIA39')، در صورت معتبر بودن، به‌طور خودکار روی سفارش‌های جدید اعمال می‌شود
+AUTO_APPLY_CODE = 'AMNEZIA39'
+
 bot = telebot.TeleBot(TOKEN, parse_mode='HTML')
 
 DATA_FILE = 'users.json'
@@ -215,12 +218,74 @@ def apply_discount(codes_dict: dict, price: int, code_str: str):
 
   rule = codes_dict[code]
   if rule['type'] == 'percent':
-    discount = int(price * int(rule['value']) / 100)
+    discount = int(round(price * int(rule['value']) / 100))
   else:
     discount = int(rule['value'])
   discount = min(discount, price)
   final_price = max(0, price - discount)
   return code, discount, final_price, None
+
+
+def attach_auto_discount_if_valid(order_obj: dict, codes_dict: dict):
+  if not AUTO_APPLY_CODE:
+    return
+  plan = PLANS.get(order_obj.get('plan_key'))
+  if not plan:
+    return
+  applied_code, discount_amt, final_amt, err_msg = apply_discount(
+      codes_dict, plan['price'], AUTO_APPLY_CODE
+  )
+  if not err_msg and applied_code:
+    order_obj['discount_code'] = applied_code
+    order_obj['discount'] = discount_amt
+    order_obj['final_price'] = final_amt
+
+
+def resolve_order(u: dict, order_id: str, user_id: str, user_obj):
+  if order_id in u['pending_orders']:
+    return u['pending_orders'][order_id]
+
+  draft = u.get('draft_order')
+  if isinstance(draft, dict) and draft.get('plan_key') in PLANS:
+    plan_key = draft['plan_key']
+    if not draft.get('order_id'):
+      draft['order_id'] = order_id or f'ORD{user_id}{int(datetime.now().timestamp())}'
+    draft.setdefault('order_type', 'gaming_service')
+    draft.setdefault('user_id', user_id)
+    draft.setdefault('username', getattr(user_obj, 'username', None) or 'ندارد')
+    draft.setdefault('full_name', getattr(user_obj, 'full_name', None) or 'کاربر')
+    draft.setdefault('config_name', draft.get('config_name') or generate_random_config_name())
+    draft.setdefault('is_random_name', draft.get('is_random_name', True))
+    draft.setdefault('discount_code', None)
+    draft.setdefault('discount', 0)
+    draft.setdefault('final_price', PLANS[plan_key]['price'])
+    draft.setdefault('status', 'awaiting_payment')
+    u['pending_orders'][draft['order_id']] = draft
+    return draft
+
+  if u['pending_orders']:
+    last_key = list(u['pending_orders'].keys())[-1]
+    return u['pending_orders'][last_key]
+
+  # در صورت ریستارت یا بازگشت به مرحله قبل، سفارش پیش‌فرض روی پلن ۵ گیگ ساخته می‌شود
+  fallback_id = order_id or f'ORD{user_id}{int(datetime.now().timestamp())}'
+  fallback_order = {
+      'order_id': fallback_id,
+      'order_type': 'gaming_service',
+      'user_id': user_id,
+      'username': getattr(user_obj, 'username', None) or 'ندارد',
+      'full_name': getattr(user_obj, 'full_name', None) or 'کاربر',
+      'plan_key': '5gb',
+      'config_name': generate_random_config_name(),
+      'is_random_name': True,
+      'discount_code': None,
+      'discount': 0,
+      'final_price': PLANS['5gb']['price'],
+      'status': 'awaiting_payment',
+  }
+  u['draft_order'] = fallback_order
+  u['pending_orders'][fallback_id] = fallback_order
+  return fallback_order
 
 
 def render_discount_codes_list(codes_dict: dict) -> str:
@@ -635,7 +700,11 @@ def start(message):
 
   if is_new and len(args) > 1:
     inviter_id = args[1]
-    if inviter_id != user_id and inviter_id in data and not inviter_id.startswith('_'):
+    if (
+        inviter_id != user_id
+        and inviter_id in data
+        and not inviter_id.startswith('_')
+    ):
       inviter_u = ensure_user_struct(data, inviter_id)
       inviter_u['invites'] += 1
       current_invites_inviter = inviter_u['invites']
@@ -745,9 +814,9 @@ def handle_callbacks(call):
         '• <b>حداکثر_استفاده:</b> عدد صحیح (مثلاً <code>20</code>؛'
         ' <code>0</code> = نامحدود)\n'
         '• <b>روز_انقضا:</b> تعداد روز اعتبار از الان (مثلاً'
-        ' <code>7</code>؛ <code>0</code> = بدون انقضا)\n\n'
+        ' <code>2</code> برای ۴۸ ساعت؛ <code>0</code> = بدون انقضا)\n\n'
         'مثال‌ها:\n'
-        '• <code>COD30 percent 30 15 3</code>\n'
+        '• <code>Amnezia39 percent 39 0 2</code>\n'
         '• <code>SOLO50 fixed 50000 0 7</code>',
     )
     bot.answer_callback_query(call.id)
@@ -771,7 +840,7 @@ def handle_callbacks(call):
         chat_id,
         '🗑 <b>حذف کد تخفیف</b>\n\n'
         'نام کد تخفیفی که می‌خواهید حذف شود را بفرستید:\n'
-        'مثال: <code>COD30</code>',
+        'مثال: <code>Amnezia39</code>',
     )
     bot.answer_callback_query(call.id)
     return
@@ -911,6 +980,7 @@ def handle_callbacks(call):
         'final_price': plan['price'],
         'status': 'awaiting_payment',
     }
+    attach_auto_discount_if_valid(order_obj, codes_dict)
     u['draft_order'] = order_obj
     u['pending_orders'][order_id] = order_obj
     u['state'] = None
@@ -960,12 +1030,9 @@ def handle_callbacks(call):
 
   if cb_data.startswith('discount_ask:'):
     order_id = cb_data.split(':', 1)[1]
-    if order_id not in u['pending_orders']:
-      bot.answer_callback_query(
-          call.id, '❌ سفارش یافت نشد.', show_alert=True
-      )
-      return
-    u['state'] = f'awaiting_discount:{order_id}'
+    order = resolve_order(u, order_id, user_id, call.from_user)
+    resolved_id = order['order_id']
+    u['state'] = f'awaiting_discount:{resolved_id}'
     save_data(data)
     bot.send_message(
         chat_id,
@@ -976,12 +1043,8 @@ def handle_callbacks(call):
 
   if cb_data.startswith('pay_card:'):
     order_id = cb_data.split(':', 1)[1]
-    order = u['pending_orders'].get(order_id)
-    if not order:
-      bot.answer_callback_query(
-          call.id, '❌ سفارش یافت نشد.', show_alert=True
-      )
-      return
+    order = resolve_order(u, order_id, user_id, call.from_user)
+    resolved_id = order['order_id']
     u['state'] = None
     save_data(data)
 
@@ -990,13 +1053,13 @@ def handle_callbacks(call):
           render_card_payment_text(order),
           chat_id,
           call.message.message_id,
-          reply_markup=card_payment_markup(order_id),
+          reply_markup=card_payment_markup(resolved_id),
       )
     except Exception:
       bot.send_message(
           chat_id,
           render_card_payment_text(order),
-          reply_markup=card_payment_markup(order_id),
+          reply_markup=card_payment_markup(resolved_id),
       )
     bot.answer_callback_query(call.id)
     return
@@ -1012,11 +1075,9 @@ def handle_callbacks(call):
 
   if cb_data.startswith('copy_amount:'):
     order_id = cb_data.split(':', 1)[1]
-    order = u['pending_orders'].get(order_id)
-    if not order:
-      bot.answer_callback_query(call.id, '❌ سفارش یافت نشد.', show_alert=True)
-      return
+    order = resolve_order(u, order_id, user_id, call.from_user)
     amount = order['final_price']
+    save_data(data)
     bot.answer_callback_query(
         call.id,
         f'💵 مبلغ قابل پرداخت: {amount:,} تومان',
@@ -1027,10 +1088,9 @@ def handle_callbacks(call):
 
   if cb_data.startswith('send_receipt:'):
     order_id = cb_data.split(':', 1)[1]
-    if order_id not in u['pending_orders']:
-      bot.answer_callback_query(call.id, '❌ سفارش یافت نشد.', show_alert=True)
-      return
-    u['state'] = f'awaiting_receipt_photo:{order_id}'
+    order = resolve_order(u, order_id, user_id, call.from_user)
+    resolved_id = order['order_id']
+    u['state'] = f'awaiting_receipt_photo:{resolved_id}'
     save_data(data)
     bot.send_message(
         chat_id,
@@ -1172,12 +1232,7 @@ def handle_photo(message):
   state = u.get('state') or ''
   if state.startswith('awaiting_receipt_photo:'):
     order_id = state.split(':', 1)[1]
-    order = u['pending_orders'].get(order_id)
-    if not order:
-      u['state'] = None
-      save_data(data)
-      bot.send_message(message.chat.id, '❌ سفارش فعالی پیدا نشد.')
-      return
+    order = resolve_order(u, order_id, user_id, message.from_user)
 
     order['status'] = 'pending_admin_review'
     u['state'] = None
@@ -1197,18 +1252,18 @@ def handle_photo(message):
     admin_markup.add(
         InlineKeyboardButton(
             '✅ تایید رسید',
-            callback_data=f'admin_approve:{user_id}:{order_id}',
+            callback_data=f'admin_approve:{user_id}:{order["order_id"]}',
         ),
         InlineKeyboardButton(
             '❌ رد رسید',
-            callback_data=f'admin_reject:{user_id}:{order_id}',
+            callback_data=f'admin_reject:{user_id}:{order["order_id"]}',
         ),
     )
 
     if order.get('order_type') == 'referral_pack':
       caption = (
           '🧾 <b>رسید جدید خرید رفرال (۵۰ رفرال)</b>\n\n'
-          f'🆔 کد سفارش: <code>{order_id}</code>\n'
+          f'🆔 کد سفارش: <code>{order["order_id"]}</code>\n'
           f'👤 کاربر: <b>{order["full_name"]}</b> (@{order["username"]}) |'
           f' <code>{user_id}</code>\n'
           f'⭐️ تعداد رفرال: <b>{order["referral_count"]} رفرال</b>\n'
@@ -1224,7 +1279,7 @@ def handle_photo(message):
         )
       caption = (
           '🧾 <b>رسید جدید خرید سرویس گمینگ (AmneziaWG)</b>\n\n'
-          f'🆔 کد سفارش: <code>{order_id}</code>\n'
+          f'🆔 کد سفارش: <code>{order["order_id"]}</code>\n'
           f'👤 کاربر: <b>{order["full_name"]}</b> (@{order["username"]}) |'
           f' <code>{user_id}</code>\n'
           f'📦 پلن: <b>{plan["title"]}</b> ({plan["volume_gb"]:g} گیگ /'
@@ -1337,7 +1392,7 @@ def handle(message):
           message.chat.id,
           '❌ فرمت اشتباه است. دقیقاً ۵ مقدار با فاصله بفرستید:\n'
           '<code>کد نوع مقدار حداکثر_استفاده روز_انقضا</code>\n'
-          'مثال: <code>COD30 percent 30 15 3</code>',
+          'مثال: <code>Amnezia39 percent 39 0 2</code>',
       )
       return
 
@@ -1529,6 +1584,7 @@ def handle(message):
         'final_price': plan['price'],
         'status': 'awaiting_payment',
     }
+    attach_auto_discount_if_valid(order_obj, codes_dict)
     u['draft_order'] = order_obj
     u['pending_orders'][order_id] = order_obj
     u['state'] = None
@@ -1543,12 +1599,7 @@ def handle(message):
 
   if state.startswith('awaiting_discount:'):
     order_id = state.split(':', 1)[1]
-    order = u['pending_orders'].get(order_id)
-    if not order:
-      u['state'] = None
-      save_data(data)
-      bot.send_message(message.chat.id, '❌ سفارش پیدا نشد.')
-      return
+    order = resolve_order(u, order_id, user_id, message.from_user)
 
     plan = PLANS[order['plan_key']]
     applied_code, discount_amt, final_amt, err_msg = apply_discount(
@@ -1571,7 +1622,7 @@ def handle(message):
         message.chat.id,
         f'✅ کد تخفیف <code>{applied_code}</code> اعمال شد!\n\n'
         + render_checkout_text(order),
-        reply_markup=checkout_markup(order_id, order['final_price']),
+        reply_markup=checkout_markup(order['order_id'], order['final_price']),
     )
     return
 
