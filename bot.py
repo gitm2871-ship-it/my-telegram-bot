@@ -19,9 +19,6 @@ CARD_HOLDER = 'میکاییل پناهی'
 REFERRAL_PACK_COUNT = 50
 REFERRAL_PACK_PRICE = 899000
 
-# اگر کدی اینجا بگذاری (مثلاً 'AMNEZIA39')، در صورت معتبر بودن، به‌طور خودکار روی سفارش‌های جدید اعمال می‌شود
-AUTO_APPLY_CODE = 'AMNEZIA39'
-
 bot = telebot.TeleBot(TOKEN, parse_mode='HTML')
 
 DATA_FILE = 'users.json'
@@ -226,21 +223,6 @@ def apply_discount(codes_dict: dict, price: int, code_str: str):
   return code, discount, final_price, None
 
 
-def attach_auto_discount_if_valid(order_obj: dict, codes_dict: dict):
-  if not AUTO_APPLY_CODE:
-    return
-  plan = PLANS.get(order_obj.get('plan_key'))
-  if not plan:
-    return
-  applied_code, discount_amt, final_amt, err_msg = apply_discount(
-      codes_dict, plan['price'], AUTO_APPLY_CODE
-  )
-  if not err_msg and applied_code:
-    order_obj['discount_code'] = applied_code
-    order_obj['discount'] = discount_amt
-    order_obj['final_price'] = final_amt
-
-
 def resolve_order(u: dict, order_id: str, user_id: str, user_obj):
   if order_id in u['pending_orders']:
     return u['pending_orders'][order_id]
@@ -254,7 +236,9 @@ def resolve_order(u: dict, order_id: str, user_id: str, user_obj):
     draft.setdefault('user_id', user_id)
     draft.setdefault('username', getattr(user_obj, 'username', None) or 'ندارد')
     draft.setdefault('full_name', getattr(user_obj, 'full_name', None) or 'کاربر')
-    draft.setdefault('config_name', draft.get('config_name') or generate_random_config_name())
+    draft.setdefault(
+        'config_name', draft.get('config_name') or generate_random_config_name()
+    )
     draft.setdefault('is_random_name', draft.get('is_random_name', True))
     draft.setdefault('discount_code', None)
     draft.setdefault('discount', 0)
@@ -267,7 +251,6 @@ def resolve_order(u: dict, order_id: str, user_id: str, user_obj):
     last_key = list(u['pending_orders'].keys())[-1]
     return u['pending_orders'][last_key]
 
-  # در صورت ریستارت یا بازگشت به مرحله قبل، سفارش پیش‌فرض روی پلن ۵ گیگ ساخته می‌شود
   fallback_id = order_id or f'ORD{user_id}{int(datetime.now().timestamp())}'
   fallback_order = {
       'order_id': fallback_id,
@@ -980,7 +963,6 @@ def handle_callbacks(call):
         'final_price': plan['price'],
         'status': 'awaiting_payment',
     }
-    attach_auto_discount_if_valid(order_obj, codes_dict)
     u['draft_order'] = order_obj
     u['pending_orders'][order_id] = order_obj
     u['state'] = None
@@ -1143,7 +1125,11 @@ def handle_callbacks(call):
 
     # ثبت مصرف کد تخفیف در صورت تایید سفارش
     used_code = order.get('discount_code')
-    if used_code and used_code in codes_dict and not order.get('discount_counted'):
+    if (
+        used_code
+        and used_code in codes_dict
+        and not order.get('discount_counted')
+    ):
       codes_dict[used_code]['used_count'] = (
           int(codes_dict[used_code].get('used_count', 0)) + 1
       )
@@ -1584,7 +1570,6 @@ def handle(message):
         'final_price': plan['price'],
         'status': 'awaiting_payment',
     }
-    attach_auto_discount_if_valid(order_obj, codes_dict)
     u['draft_order'] = order_obj
     u['pending_orders'][order_id] = order_obj
     u['state'] = None
