@@ -3,6 +3,7 @@ import json
 import os
 import random
 import string
+import time
 from telebot.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -137,6 +138,7 @@ MAIN_MENU_BUTTONS = [
     '📊 اطلاعات و آمار ربات (ادمین)',
     '🛠️ مدیریت رفرال و حجم کاربران (ادمین)',
     '🎟 مدیریت کدهای تخفیف (ادمین)',
+    '📢 ارسال پیام همگانی (ادمین)',
 ]
 
 ALL_MENU_BUTTONS = MAIN_MENU_BUTTONS + FREE_ACCOUNT_BUTTONS + [
@@ -373,6 +375,7 @@ def main_menu(user_id):
     )
     markup.add(
         KeyboardButton('🎟 مدیریت کدهای تخفیف (ادمین)'),
+        KeyboardButton('📢 ارسال پیام همگانی (ادمین)'),
     )
   return markup
 
@@ -1370,6 +1373,49 @@ def handle(message):
 
   state = u.get('state') or ''
 
+  # ارسال پیام همگانی توسط ادمین به تمام کاربران (قدیمی و جدید)
+  if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_broadcast':
+    u['state'] = None
+    save_data(data)
+
+    user_ids = [
+        k
+        for k, v in data.items()
+        if not str(k).startswith('_') and isinstance(v, dict)
+    ]
+    sent_count = 0
+    failed_count = 0
+
+    status_msg = bot.send_message(
+        message.chat.id,
+        f'⏳ در حال ارسال پیام همگانی به <b>{len(user_ids)}</b> کاربر...',
+    )
+
+    for uid in user_ids:
+      try:
+        bot.send_message(int(uid), text)
+        sent_count += 1
+      except Exception:
+        failed_count += 1
+      time.sleep(0.05)
+
+    try:
+      bot.edit_message_text(
+          f'✅ ارسال پیام همگانی تمام شد!\n\n'
+          f'📤 موفق: <b>{sent_count}</b> نفر\n'
+          f'⚠️ ناموفق/بلاک: <b>{failed_count}</b> نفر',
+          message.chat.id,
+          status_msg.message_id,
+      )
+    except Exception:
+      bot.send_message(
+          message.chat.id,
+          f'✅ ارسال پیام همگانی تمام شد!\n\n'
+          f'📤 موفق: <b>{sent_count}</b> نفر\n'
+          f'⚠️ ناموفق/بلاک: <b>{failed_count}</b> نفر',
+      )
+    return
+
   # ساخت / ویرایش کد تخفیف توسط ادمین
   if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_disc_create':
     parts = text.strip().split()
@@ -1938,6 +1984,18 @@ def handle(message):
           '🎟 <b>پنل مدیریت کدهای تخفیف</b>\n\n'
           '👇 گزینه مورد نظر را انتخاب کنید:',
           reply_markup=admin_discounts_markup(),
+      )
+    else:
+      bot.send_message(message.chat.id, '❌ شما به این بخش دسترسی ندارید.')
+
+  elif text == '📢 ارسال پیام همگانی (ادمین)':
+    if numeric_user_id == ADMIN_ID:
+      u['state'] = 'admin_awaiting_broadcast'
+      save_data(data)
+      bot.send_message(
+          message.chat.id,
+          '📢 <b>ارسال پیام همگانی</b>\n\n'
+          'متن پیام خود را بفرستید تا برای تمام کاربران ربات ارسال شود:',
       )
     else:
       bot.send_message(message.chat.id, '❌ شما به این بخش دسترسی ندارید.')
