@@ -24,10 +24,24 @@ bot = telebot.TeleBot(TOKEN, parse_mode='HTML')
 DATA_FILE = 'users.json'
 CHANNELS = ['@cod_manii_yt', '@TRUST1_MANI']
 
-# کدهای تخفیف قابل تعریف (کد: درصد تخفیف یا مبلغ ثابت به تومان)
-DISCOUNT_CODES = {
-    'MANI10': {'type': 'percent', 'value': 10},
-    'GAMER50': {'type': 'fixed', 'value': 50000},
+# کدهای تخفیف پیش‌فرض (در دیتابیس هم ذخیره و مدیریت می‌شوند)
+DEFAULT_DISCOUNT_CODES = {
+    'MANI10': {
+        'type': 'percent',
+        'value': 10,
+        'max_uses': 0,
+        'used_count': 0,
+        'expires_at': None,
+        'active': True,
+    },
+    'GAMER50': {
+        'type': 'fixed',
+        'value': 50000,
+        'max_uses': 0,
+        'used_count': 0,
+        'expires_at': None,
+        'active': True,
+    },
 }
 
 PLANS = {
@@ -122,6 +136,7 @@ MAIN_MENU_BUTTONS = [
     '🔄 بروزرسانی منو',
     '📊 اطلاعات و آمار ربات (ادمین)',
     '🛠️ مدیریت رفرال و حجم کاربران (ادمین)',
+    '🎟 مدیریت کدهای تخفیف (ادمین)',
 ]
 
 ALL_MENU_BUTTONS = MAIN_MENU_BUTTONS + FREE_ACCOUNT_BUTTONS + [
@@ -132,8 +147,16 @@ ALL_MENU_BUTTONS = MAIN_MENU_BUTTONS + FREE_ACCOUNT_BUTTONS + [
 def load_data():
   if os.path.exists(DATA_FILE):
     with open(DATA_FILE, 'r', encoding='utf-8') as f:
-      return json.load(f)
-  return {}
+      raw = json.load(f)
+  else:
+    raw = {}
+  if not isinstance(raw, dict):
+    raw = {}
+  if '_discount_codes' not in raw or not isinstance(
+      raw['_discount_codes'], dict
+  ):
+    raw['_discount_codes'] = json.loads(json.dumps(DEFAULT_DISCOUNT_CODES))
+  return raw
 
 
 def save_data(data):
@@ -162,18 +185,83 @@ def format_rial(amount_toman: int) -> str:
   return f'{int(amount_toman) * 10:,} ریال'
 
 
-def apply_discount(price: int, code_str: str):
+def validate_discount_code(codes_dict: dict, code_str: str):
   code = code_str.strip().upper()
-  if code not in DISCOUNT_CODES:
-    return None, 0, price
-  rule = DISCOUNT_CODES[code]
+  rule = codes_dict.get(code)
+  if not rule or not rule.get('active', True):
+    return None, '❌ کد تخفیف نامعتبر یا غیرفعال است.'
+
+  expires_at_str = rule.get('expires_at')
+  if expires_at_str:
+    try:
+      exp_dt = datetime.fromisoformat(expires_at_str)
+      if datetime.now() > exp_dt:
+        return None, '⏳ مهلت استفاده از این کد تخفیف به پایان رسیده است.'
+    except ValueError:
+      pass
+
+  max_uses = int(rule.get('max_uses', 0) or 0)
+  used_count = int(rule.get('used_count', 0) or 0)
+  if max_uses > 0 and used_count >= max_uses:
+    return None, '🚫 ظرفیت استفاده از این کد تخفیف تکمیل شده است.'
+
+  return code, None
+
+
+def apply_discount(codes_dict: dict, price: int, code_str: str):
+  code, err_msg = validate_discount_code(codes_dict, code_str)
+  if err_msg:
+    return None, 0, price, err_msg
+
+  rule = codes_dict[code]
   if rule['type'] == 'percent':
-    discount = int(price * rule['value'] / 100)
+    discount = int(price * int(rule['value']) / 100)
   else:
     discount = int(rule['value'])
   discount = min(discount, price)
   final_price = max(0, price - discount)
-  return code, discount, final_price
+  return code, discount, final_price, None
+
+
+def render_discount_codes_list(codes_dict: dict) -> str:
+  if not codes_dict:
+    return '🎟 <b>لیست کدهای تخفیف</b>\n\nهیچ کد تخفیفی ثبت نشده است.'
+
+  now = datetime.now()
+  lines = ['🎟 <b>لیست کدهای تخفیف</b>\n']
+  for code, rule in codes_dict.items():
+    dtype = rule.get('type')
+    val = rule.get('value', 0)
+    val_text = f'{val}%' if dtype == 'percent' else format_toman(val)
+
+    max_uses = int(rule.get('max_uses', 0) or 0)
+    used_count = int(rule.get('used_count', 0) or 0)
+    uses_text = (
+        f'{used_count}/{max_uses} بار'
+        if max_uses > 0
+        else f'{used_count} بار (نامحدود)'
+    )
+
+    exp_str = rule.get('expires_at')
+    expired = False
+    if exp_str:
+      try:
+        exp_dt = datetime.fromisoformat(exp_str)
+        expired = now > exp_dt
+        exp_text = exp_dt.strftime('%Y-%m-%d %H:%M')
+      except ValueError:
+        exp_text = 'نامشخص'
+    else:
+      exp_text = 'بدون انقضا'
+
+    is_active = rule.get('active', True) and (not expired)
+    status_badge = '🟢 فعال' if is_active else '🔴 غیرفعال/منقضی'
+
+    lines.append(
+        f'• <code>{code}</code> — <b>{val_text}</b> ({status_badge})\n'
+        f'   📊 استفاده: {uses_text} | ⏳ انقضا: {exp_text}'
+    )
+  return '\n\n'.join(lines)
 
 
 def generate_random_config_name():
@@ -212,16 +300,13 @@ def not_joined_markup():
 
 def main_menu(user_id):
   markup = ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-  # اولویت اول: خرید سرویس گمینگ و خرید اکانت شخصی
   markup.add(
       KeyboardButton('🎮 خرید سرویس گمینگ 🎮'),
       KeyboardButton('🔸️خرید اکانت شخصی🔸️'),
   )
-  # بخش اکانت‌های رایگان یکجا در این دکمه
   markup.add(
       KeyboardButton('🎁 اکانت‌های رایگان 🎁'),
   )
-  # سایر گزینه‌های اصلی منو
   markup.add(
       KeyboardButton('🌐 DNS اختصاصی رایگان'),
       KeyboardButton('📊 لینک دعوت (رفرال)'),
@@ -237,6 +322,9 @@ def main_menu(user_id):
     markup.add(
         KeyboardButton('📊 اطلاعات و آمار ربات (ادمین)'),
         KeyboardButton('🛠️ مدیریت رفرال و حجم کاربران (ادمین)'),
+    )
+    markup.add(
+        KeyboardButton('🎟 مدیریت کدهای تخفیف (ادمین)'),
     )
   return markup
 
@@ -282,6 +370,23 @@ def admin_manage_markup():
           callback_data='adm_edit_vol',
       ),
       InlineKeyboardButton('🔙 بستن پنل مدیریت', callback_data='back_main'),
+  )
+  return markup
+
+
+def admin_discounts_markup():
+  markup = InlineKeyboardMarkup(row_width=1)
+  markup.add(
+      InlineKeyboardButton(
+          '➕ ساخت / ویرایش کد تخفیف', callback_data='adm_disc_add'
+      ),
+      InlineKeyboardButton(
+          '📋 مشاهده لیست کدهای تخفیف', callback_data='adm_disc_list'
+      ),
+      InlineKeyboardButton(
+          '🗑 حذف کد تخفیف', callback_data='adm_disc_delete'
+      ),
+      InlineKeyboardButton('🔙 بستن پنل تخفیف', callback_data='back_main'),
   )
   return markup
 
@@ -530,7 +635,7 @@ def start(message):
 
   if is_new and len(args) > 1:
     inviter_id = args[1]
-    if inviter_id != user_id and inviter_id in data:
+    if inviter_id != user_id and inviter_id in data and not inviter_id.startswith('_'):
       inviter_u = ensure_user_struct(data, inviter_id)
       inviter_u['invites'] += 1
       current_invites_inviter = inviter_u['invites']
@@ -592,6 +697,7 @@ def handle_callbacks(call):
 
   data = load_data()
   u = ensure_user_struct(data, user_id)
+  codes_dict = data['_discount_codes']
 
   if cb_data == 'back_main':
     u['state'] = None
@@ -618,6 +724,54 @@ def handle_callbacks(call):
         '🎁 <b>بخش اکانت‌های رایگان</b>\n\n'
         '👇 گزینه مورد نظر خود را از منوی زیر انتخاب کنید:',
         reply_markup=free_accounts_menu(),
+    )
+    bot.answer_callback_query(call.id)
+    return
+
+  # مدیریت کدهای تخفیف توسط ادمین
+  if cb_data == 'adm_disc_add':
+    if numeric_user_id != ADMIN_ID:
+      bot.answer_callback_query(call.id, '❌ دسترسی ندارید.', show_alert=True)
+      return
+    u['state'] = 'admin_awaiting_disc_create'
+    save_data(data)
+    bot.send_message(
+        chat_id,
+        '➕ <b>ساخت یا ویرایش کد تخفیف</b>\n\n'
+        'اطلاعات کد را با فاصله به این صورت بفرستید:\n'
+        '<code>کد نوع مقدار حداکثر_استفاده روز_انقضا</code>\n\n'
+        '• <b>نوع:</b> <code>percent</code> (درصدی) یا <code>fixed</code>'
+        ' (مبلغ ثابت به تومان)\n'
+        '• <b>حداکثر_استفاده:</b> عدد صحیح (مثلاً <code>20</code>؛'
+        ' <code>0</code> = نامحدود)\n'
+        '• <b>روز_انقضا:</b> تعداد روز اعتبار از الان (مثلاً'
+        ' <code>7</code>؛ <code>0</code> = بدون انقضا)\n\n'
+        'مثال‌ها:\n'
+        '• <code>COD30 percent 30 15 3</code>\n'
+        '• <code>SOLO50 fixed 50000 0 7</code>',
+    )
+    bot.answer_callback_query(call.id)
+    return
+
+  if cb_data == 'adm_disc_list':
+    if numeric_user_id != ADMIN_ID:
+      bot.answer_callback_query(call.id, '❌ دسترسی ندارید.', show_alert=True)
+      return
+    bot.send_message(chat_id, render_discount_codes_list(codes_dict))
+    bot.answer_callback_query(call.id)
+    return
+
+  if cb_data == 'adm_disc_delete':
+    if numeric_user_id != ADMIN_ID:
+      bot.answer_callback_query(call.id, '❌ دسترسی ندارید.', show_alert=True)
+      return
+    u['state'] = 'admin_awaiting_disc_delete'
+    save_data(data)
+    bot.send_message(
+        chat_id,
+        '🗑 <b>حذف کد تخفیف</b>\n\n'
+        'نام کد تخفیفی که می‌خواهید حذف شود را بفرستید:\n'
+        'مثال: <code>COD30</code>',
     )
     bot.answer_callback_query(call.id)
     return
@@ -649,7 +803,7 @@ def handle_callbacks(call):
         chat_id,
         '📦 <b>تغییر دستی حجم باقیمانده سرویس کاربر</b>\n\n'
         'آیدی عددی کاربر و مقدار تغییر حجم (به گیگ) را با فاصله بفرستید:\n'
-        '• برای کم کردن حجم مصرف‌شده / افزایش باقیمانده: <code>123456789 +5</code>\n'
+        '• برای افزایش باقیمانده: <code>123456789 +5</code>\n'
         '• برای کم کردن از حجم باقیمانده: <code>123456789 -2.5</code>',
     )
     bot.answer_callback_query(call.id)
@@ -886,7 +1040,7 @@ def handle_callbacks(call):
     bot.answer_callback_query(call.id)
     return
 
-  # تایید یا رد سفارش توسط ادمین (سرویس گمینگ یا خرید رفرال)
+  # تایید یا رد سفارش توسط ادمین
   if cb_data.startswith('admin_approve:') or cb_data.startswith('admin_reject:'):
     if numeric_user_id != ADMIN_ID:
       bot.answer_callback_query(
@@ -927,7 +1081,14 @@ def handle_callbacks(call):
       bot.answer_callback_query(call.id, '❌ سفارش رد شد.')
       return
 
-    # اگر سفارش خرید رفرال باشد: بلافاصله ۵۰ رفرال اضافه می‌شود
+    # ثبت مصرف کد تخفیف در صورت تایید سفارش
+    used_code = order.get('discount_code')
+    if used_code and used_code in codes_dict and not order.get('discount_counted'):
+      codes_dict[used_code]['used_count'] = (
+          int(codes_dict[used_code].get('used_count', 0)) + 1
+      )
+      order['discount_counted'] = True
+
     if order.get('order_type') == 'referral_pack':
       ref_added = int(order.get('referral_count', REFERRAL_PACK_COUNT))
       target_u['invites'] = int(target_u.get('invites', 0)) + ref_added
@@ -964,7 +1125,6 @@ def handle_callbacks(call):
       bot.answer_callback_query(call.id, '✅ رفرال‌ها اضافه شدند.')
       return
 
-    # تایید سفارش سرویس گمینگ توسط ادمین و ورود به حالت دریافت فایل کانفیگ
     plan = PLANS[order['plan_key']]
     order['status'] = 'approved_awaiting_file'
     u['state'] = f'admin_sending_file:{target_uid}:{order_id}'
@@ -1056,6 +1216,12 @@ def handle_photo(message):
       )
     else:
       plan = PLANS[order['plan_key']]
+      disc_info = ''
+      if order.get('discount_code'):
+        disc_info = (
+            f'\n🎟 کد تخفیف: <code>{order["discount_code"]}</code>'
+            f' (-{format_toman(order.get("discount", 0))})'
+        )
       caption = (
           '🧾 <b>رسید جدید خرید سرویس گمینگ (AmneziaWG)</b>\n\n'
           f'🆔 کد سفارش: <code>{order_id}</code>\n'
@@ -1063,7 +1229,7 @@ def handle_photo(message):
           f' <code>{user_id}</code>\n'
           f'📦 پلن: <b>{plan["title"]}</b> ({plan["volume_gb"]:g} گیگ /'
           f' {plan["days"]} روز)\n'
-          f'🪪 نام کانفیگ: <code>{order["config_name"]}</code>\n'
+          f'🪪 نام کانفیگ: <code>{order["config_name"]}</code>{disc_info}\n'
           f'💰 مبلغ پرداختی: <b>{format_toman(order["final_price"])}</b>'
       )
 
@@ -1145,6 +1311,7 @@ def handle(message):
 
   data = load_data()
   u = ensure_user_struct(data, user_id)
+  codes_dict = data['_discount_codes']
 
   if not check_membership(numeric_user_id):
     bot.send_message(
@@ -1156,12 +1323,109 @@ def handle(message):
 
   current_invites = u.get('invites', 0)
 
-  # اگر کاربر روی یکی از دکمه‌های منو زد، وضعیت‌های متنی قبلی را پاک کن
   if text in ALL_MENU_BUTTONS:
     u['state'] = None
     save_data(data)
 
   state = u.get('state') or ''
+
+  # ساخت / ویرایش کد تخفیف توسط ادمین
+  if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_disc_create':
+    parts = text.strip().split()
+    if len(parts) != 5:
+      bot.send_message(
+          message.chat.id,
+          '❌ فرمت اشتباه است. دقیقاً ۵ مقدار با فاصله بفرستید:\n'
+          '<code>کد نوع مقدار حداکثر_استفاده روز_انقضا</code>\n'
+          'مثال: <code>COD30 percent 30 15 3</code>',
+      )
+      return
+
+    code_name = parts[0].strip().upper()
+    dtype = parts[1].strip().lower()
+    if dtype not in ('percent', 'fixed'):
+      bot.send_message(
+          message.chat.id,
+          '❌ نوع تخفیف باید <code>percent</code> یا <code>fixed</code> باشد.',
+      )
+      return
+
+    try:
+      val = int(parts[2])
+      max_uses = int(parts[3])
+      exp_days = int(parts[4])
+    except ValueError:
+      bot.send_message(
+          message.chat.id,
+          '❌ مقدار، حداکثر استفاده و روز انقضا باید عدد صحیح باشند.',
+      )
+      return
+
+    if val <= 0 or (dtype == 'percent' and val > 100):
+      bot.send_message(
+          message.chat.id,
+          '❌ مقدار تخفیف نامعتبر است (درصد باید بین ۱ تا ۱۰۰ و مبلغ ثابت'
+          ' بزرگ‌تر از صفر باشد).',
+      )
+      return
+
+    if max_uses < 0 or exp_days < 0:
+      bot.send_message(
+          message.chat.id,
+          '❌ حداکثر استفاده و روز انقضا نمی‌توانند منفی باشند.',
+      )
+      return
+
+    expires_at_iso = (
+        (datetime.now() + timedelta(days=exp_days)).isoformat()
+        if exp_days > 0
+        else None
+    )
+    prev_used = int(codes_dict.get(code_name, {}).get('used_count', 0))
+
+    codes_dict[code_name] = {
+        'type': dtype,
+        'value': val,
+        'max_uses': max_uses,
+        'used_count': prev_used,
+        'expires_at': expires_at_iso,
+        'active': True,
+    }
+    u['state'] = None
+    save_data(data)
+
+    exp_label = (
+        datetime.fromisoformat(expires_at_iso).strftime('%Y-%m-%d %H:%M')
+        if expires_at_iso
+        else 'بدون انقضا'
+    )
+    uses_label = f'{max_uses} بار' if max_uses > 0 else 'نامحدود'
+    val_label = f'{val}%' if dtype == 'percent' else format_toman(val)
+
+    bot.send_message(
+        message.chat.id,
+        f'✅ کد تخفیف <code>{code_name}</code> ذخیره شد!\n\n'
+        f'• میزان تخفیف: <b>{val_label}</b>\n'
+        f'• سقف استفاده: <b>{uses_label}</b>\n'
+        f'• تاریخ انقضا: <b>{exp_label}</b>',
+    )
+    return
+
+  # حذف کد تخفیف توسط ادمین
+  if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_disc_delete':
+    code_name = text.strip().upper()
+    if code_name not in codes_dict:
+      bot.send_message(
+          message.chat.id, f'❌ کد تخفیف <code>{code_name}</code> پیدا نشد.'
+      )
+      return
+    del codes_dict[code_name]
+    u['state'] = None
+    save_data(data)
+    bot.send_message(
+        message.chat.id, f'🗑 کد تخفیف <code>{code_name}</code> حذف شد.'
+    )
+    return
 
   # پردازش دستورات دستی ادمین
   if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_ref_change':
@@ -1218,13 +1482,11 @@ def handle(message):
       )
       return
 
-    # روی آخرین سرویس فعال کاربر اعمال می‌شود
     srv = target_u['services'][-1]
     total_gb = float(srv.get('total_gb', 0))
     used_gb = float(srv.get('used_gb', 0))
     current_rem = max(0.0, total_gb - used_gb)
     new_rem = max(0.0, current_rem + delta_gb)
-    # کم کردن از حجم باقیمانده یعنی افزایش used_gb (یا کاهش آن با مثبت زدن)
     srv['used_gb'] = max(0.0, round(total_gb - new_rem, 4))
     u['state'] = None
     save_data(data)
@@ -1289,11 +1551,13 @@ def handle(message):
       return
 
     plan = PLANS[order['plan_key']]
-    applied_code, discount_amt, final_amt = apply_discount(plan['price'], text)
+    applied_code, discount_amt, final_amt, err_msg = apply_discount(
+        codes_dict, plan['price'], text
+    )
     if applied_code is None:
       bot.send_message(
           message.chat.id,
-          '❌ کد تخفیف نامعتبر است. کد صحیح را بفرستید یا روی «پرداخت» بزنید:',
+          f'{err_msg}\nکد صحیح را بفرستید یا روی «پرداخت» بزنید:',
       )
       return
 
@@ -1611,7 +1875,7 @@ def handle(message):
 
   elif text == '📊 اطلاعات و آمار ربات (ادمین)':
     if numeric_user_id == ADMIN_ID:
-      total_users = len(data)
+      total_users = len([k for k in data.keys() if not str(k).startswith('_')])
       bot.send_message(
           message.chat.id,
           f'📊 آمار ربات:\n\n👥 کل کاربرانی که ربات را استارت کرده‌اند:'
@@ -1627,6 +1891,17 @@ def handle(message):
           '🛠️ <b>پنل مدیریت رفرال و حجم سرویس کاربران</b>\n\n'
           '👇 بخش مورد نظر را انتخاب کنید:',
           reply_markup=admin_manage_markup(),
+      )
+    else:
+      bot.send_message(message.chat.id, '❌ شما به این بخش دسترسی ندارید.')
+
+  elif text == '🎟 مدیریت کدهای تخفیف (ادمین)':
+    if numeric_user_id == ADMIN_ID:
+      bot.send_message(
+          message.chat.id,
+          '🎟 <b>پنل مدیریت کدهای تخفیف</b>\n\n'
+          '👇 گزینه مورد نظر را انتخاب کنید:',
+          reply_markup=admin_discounts_markup(),
       )
     else:
       bot.send_message(message.chat.id, '❌ شما به این بخش دسترسی ندارید.')
