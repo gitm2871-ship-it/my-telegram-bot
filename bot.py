@@ -13,7 +13,7 @@ from telebot.types import (
 )
 import telebot
 
-# توکن جدید و امن ربات
+# توکن ربات
 TOKEN = '8873507987:AAETldxefKPzr9nwcaHolVAyZ2dcxvO8hbI'
 ADMIN_ID = 6903327854
 CARD_NUMBER = '5859831182682566'
@@ -21,11 +21,8 @@ CARD_HOLDER = 'میکاییل پناهی'
 REFERRAL_PACK_COUNT = 50
 REFERRAL_PACK_PRICE = 899000
 
-# اتصال به MongoDB Atlas (ترجیحاً از متغیر محیطی MONGODB_URI خوانده می‌شود)
-DEFAULT_MONGODB_URI = (
-    'mongodb+srv://Maniatish1380_db_user:TrQLPU3cr0hmojyT@cluster0.8adktj0.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0'
-)
-MONGODB_URI = os.environ.get('MONGODB_URI', '').strip() or DEFAULT_MONGODB_URI
+# اتصال به MongoDB Atlas از طریق متغیر محیطی MONGODB_URI
+MONGODB_URI = os.environ.get('MONGODB_URI', '').strip()
 DB_NAME = os.environ.get('MONGODB_DB_NAME', 'mani_bot_db').strip() or 'mani_bot_db'
 COLLECTION_NAME = 'bot_state'
 DOC_ID = 'main_data'
@@ -43,6 +40,8 @@ def get_mongo_collection():
   global _mongo_client, _mongo_collection
   if _mongo_collection is not None:
     return _mongo_collection
+  if not MONGODB_URI:
+    raise RuntimeError('متغیر محیطی MONGODB_URI در تنظیمات هاست تنظیم نشده است.')
   _mongo_client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=8000)
   db = _mongo_client[DB_NAME]
   _mongo_collection = db[COLLECTION_NAME]
