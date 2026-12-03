@@ -721,6 +721,67 @@ def handle_referral_account_check(chat_id, user_id, current_invites, label):
     )
 
 
+def _is_forwarded_message(message) -> bool:
+  return bool(
+      getattr(message, 'forward_origin', None) is not None
+      or getattr(message, 'forward_from', None) is not None
+      or getattr(message, 'forward_from_chat', None) is not None
+      or getattr(message, 'forward_sender_name', None) is not None
+  )
+
+
+def run_broadcast(admin_chat_id: int, message, data: dict):
+  user_ids = [
+      k
+      for k, v in data.items()
+      if not str(k).startswith('_') and isinstance(v, dict)
+  ]
+  sent_count = 0
+  failed_count = 0
+  is_forwarded = _is_forwarded_message(message)
+
+  status_msg = bot.send_message(
+      admin_chat_id,
+      f'⏳ در حال ارسال همگانی به <b>{len(user_ids)}</b> کاربر...',
+  )
+
+  for uid in user_ids:
+    target_chat_id = int(uid)
+    try:
+      if is_forwarded:
+        bot.forward_message(
+            chat_id=target_chat_id,
+            from_chat_id=message.chat.id,
+            message_id=message.message_id,
+        )
+      else:
+        bot.copy_message(
+            chat_id=target_chat_id,
+            from_chat_id=message.chat.id,
+            message_id=message.message_id,
+        )
+      sent_count += 1
+    except Exception:
+      failed_count += 1
+    time.sleep(0.05)
+
+  try:
+    bot.edit_message_text(
+        f'✅ ارسال پیام همگانی تمام شد!\n\n'
+        f'📤 موفق: <b>{sent_count}</b> نفر\n'
+        f'⚠️ ناموفق/بلاک: <b>{failed_count}</b> نفر',
+        admin_chat_id,
+        status_msg.message_id,
+    )
+  except Exception:
+    bot.send_message(
+        admin_chat_id,
+        f'✅ ارسال پیام همگانی تمام شد!\n\n'
+        f'📤 موفق: <b>{sent_count}</b> نفر\n'
+        f'⚠️ ناموفق/بلاک: <b>{failed_count}</b> نفر',
+    )
+
+
 @bot.message_handler(commands=['start'])
 def start(message):
   user_id = str(message.from_user.id)
@@ -1254,15 +1315,37 @@ def handle_callbacks(call):
     return
 
 
-@bot.message_handler(content_types=['photo'])
-def handle_photo(message):
-  user_id = str(message.from_user.id)
+@bot.message_handler(
+    content_types=[
+        'photo',
+        'video',
+        'document',
+        'audio',
+        'voice',
+        'video_note',
+        'animation',
+        'sticker',
+    ]
+)
+def handle_media(message):
   numeric_user_id = message.from_user.id
+  user_id = str(numeric_user_id)
   data = load_data()
   u = ensure_user_struct(data, user_id)
 
   state = u.get('state') or ''
-  if state.startswith('awaiting_receipt_photo:'):
+
+  # ارسال همگانی مدیا یا پیام فورواردشده توسط ادمین
+  if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_broadcast':
+    u['state'] = None
+    save_data(data)
+    run_broadcast(message.chat.id, message, data)
+    return
+
+  # ارسال رسید پرداخت توسط کاربر (فقط عکس)
+  if message.content_type == 'photo' and state.startswith(
+      'awaiting_receipt_photo:'
+  ):
     order_id = state.split(':', 1)[1]
     order = resolve_order(u, order_id, user_id, message.from_user)
 
@@ -1323,17 +1406,14 @@ def handle_photo(message):
     bot.send_photo(
         ADMIN_ID, photo_id, caption=caption, reply_markup=admin_markup
     )
+    return
 
-
-@bot.message_handler(content_types=['document'])
-def handle_document(message):
-  numeric_user_id = message.from_user.id
-  user_id = str(numeric_user_id)
-  data = load_data()
-  u = ensure_user_struct(data, user_id)
-
-  state = u.get('state') or ''
-  if numeric_user_id == ADMIN_ID and state.startswith('admin_sending_file:'):
+  # ارسال فایل کانفیگ توسط ادمین برای سفارش تاییدشده
+  if (
+      message.content_type == 'document'
+      and numeric_user_id == ADMIN_ID
+      and state.startswith('admin_sending_file:')
+  ):
     _, target_uid, order_id = state.split(':', 2)
     target_u = ensure_user_struct(data, target_uid)
     order = target_u['pending_orders'].get(order_id)
@@ -1410,53 +1490,21 @@ def handle(message):
 
   current_invites = u.get('invites', 0)
 
+  state = u.get('state') or ''
+
+  # ارسال پیام همگانی متنی / لینک‌دار / فورواردشده توسط ادمین
+  if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_broadcast':
+    if text not in ALL_MENU_BUTTONS:
+      u['state'] = None
+      save_data(data)
+      run_broadcast(message.chat.id, message, data)
+      return
+
   if text in ALL_MENU_BUTTONS:
     u['state'] = None
     save_data(data)
 
   state = u.get('state') or ''
-
-  if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_broadcast':
-    u['state'] = None
-    save_data(data)
-
-    user_ids = [
-        k
-        for k, v in data.items()
-        if not str(k).startswith('_') and isinstance(v, dict)
-    ]
-    sent_count = 0
-    failed_count = 0
-
-    status_msg = bot.send_message(
-        message.chat.id,
-        f'⏳ در حال ارسال پیام همگانی به <b>{len(user_ids)}</b> کاربر...',
-    )
-
-    for uid in user_ids:
-      try:
-        bot.send_message(int(uid), text)
-        sent_count += 1
-      except Exception:
-        failed_count += 1
-      time.sleep(0.05)
-
-    try:
-      bot.edit_message_text(
-          f'✅ ارسال پیام همگانی تمام شد!\n\n'
-          f'📤 موفق: <b>{sent_count}</b> نفر\n'
-          f'⚠️ ناموفق/بلاک: <b>{failed_count}</b> نفر',
-          message.chat.id,
-          status_msg.message_id,
-      )
-    except Exception:
-      bot.send_message(
-          message.chat.id,
-          f'✅ ارسال پیام همگانی تمام شد!\n\n'
-          f'📤 موفق: <b>{sent_count}</b> نفر\n'
-          f'⚠️ ناموفق/بلاک: <b>{failed_count}</b> نفر',
-      )
-    return
 
   if numeric_user_id == ADMIN_ID and state == 'admin_awaiting_disc_create':
     parts = text.strip().split()
@@ -2034,7 +2082,9 @@ def handle(message):
       bot.send_message(
           message.chat.id,
           '📢 <b>ارسال پیام همگانی</b>\n\n'
-          'متن پیام خود را بفرستید تا برای تمام کاربران ربات ارسال شود:',
+          'پیام خود را بفرستید یا <b>فوروارد</b> کنید (متن لینک‌دار، عکس،'
+          ' فیلم، فایل، ویس یا هر پیام فورواردی دقیقاً به همان شکل برای همه'
+          ' کاربران ارسال می‌شود):',
       )
     else:
       bot.send_message(message.chat.id, '❌ شما به این بخش دسترسی ندارید.')
