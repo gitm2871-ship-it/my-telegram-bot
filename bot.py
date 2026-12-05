@@ -37,6 +37,16 @@ CHANNELS = ['@cod_manii_yt', '@TRUST1_MANI']
 
 _mongo_client = None
 _mongo_collection = None
+_cached_bot_username = None
+
+
+def get_bot_username() -> str:
+  global _cached_bot_username
+  if _cached_bot_username:
+    return _cached_bot_username
+  me = bot.get_me()
+  _cached_bot_username = me.username or ''
+  return _cached_bot_username
 
 
 def get_mongo_collection():
@@ -232,6 +242,7 @@ def ensure_user_struct(data, user_id, user_obj=None):
   u.setdefault('giveaway_invites', 0)
   u.setdefault('giveaway_invited_by', None)
   u.setdefault('giveaway_counted', False)
+  u.setdefault('giveaway_existed_before', False)
   u.setdefault('waiting_for_code', False)
   u.setdefault('state', None)
   u.setdefault('draft_order', None)
@@ -277,11 +288,13 @@ def _is_still_in_channels(uid_int: int) -> bool:
 def recalculate_and_get_valid_giveaway_count(data: dict, target_uid: str) -> int:
   """
     تعداد رفرال‌های معتبر قرعه‌کشی یک کاربر را محاسبه می‌کند.
-    فقط کاربرانی که واقعاً در کانال‌ها عضو هستند و قبلاً شمارش شده‌اند معتبرند.
+    فقط کاربران جدیدی که واقعاً در کانال‌ها عضو هستند و قبلاً شمارش شده‌اند معتبرند.
     """
   valid_count = 0
   for k, v in data.items():
     if str(k).startswith('_') or not isinstance(v, dict):
+      continue
+    if v.get('giveaway_existed_before'):
       continue
     if (
         v.get('giveaway_invited_by') == str(target_uid)
@@ -341,9 +354,14 @@ def get_user_giveaway_rank(data: dict, user_id: str):
 
 def process_pending_giveaway_referral(data: dict, invited_user_id: str):
   """
-    وقتی کاربر دعوت‌شده عضو کانال‌ها شد، رفرال را برای دعوت‌کننده ثبت می‌کند.
+    وقتی کاربر جدید دعوت‌شده عضو کانال‌ها شد، رفرال را برای دعوت‌کننده ثبت می‌کند.
+    کاربرانی که از قبل در ربات بوده‌اند رفرال ثبت نمی‌کنند.
     """
   invited_u = ensure_user_struct(data, invited_user_id)
+  if invited_u.get('giveaway_existed_before'):
+    invited_u['giveaway_invited_by'] = None
+    return False
+
   inviter_id = invited_u.get('giveaway_invited_by')
   if not inviter_id or invited_u.get('giveaway_counted'):
     return False
@@ -362,14 +380,14 @@ def process_pending_giveaway_referral(data: dict, invited_user_id: str):
   except Exception:
     return False
 
-  inviter_u = ensure_user_struct(data, str(inviter_id))
+  ensure_user_struct(data, str(inviter_id))
   invited_u['giveaway_counted'] = True
   new_total = recalculate_and_get_valid_giveaway_count(data, str(inviter_id))
 
   try:
     bot.send_message(
         int(inviter_id),
-        '🎉 یک نفر با لینک قرعه‌کشی شما وارد شد و عضو کانال‌ها شد!\n\n'
+        '🎉 یک نفر جدید با لینک قرعه‌کشی شما وارد شد و عضو کانال‌ها شد!\n\n'
         f'🏅 تعداد رفرال معتبر قرعه‌کشی شما: <b>{new_total} نفر</b>',
     )
   except Exception:
@@ -380,11 +398,13 @@ def process_pending_giveaway_referral(data: dict, invited_user_id: str):
 def render_giveaway_user_text(data: dict, user_id: str, bot_username: str):
   link = f'https://t.me/{bot_username}?start=gw_{user_id}'
   rank, cnt = get_user_giveaway_rank(data, user_id)
-  rank_text = f'<b>رتبه {rank}</b>' if rank is not None else '<b>بدون رتبه (۰ دعوت معتبر)</b>'
+  rank_text = (
+      f'<b>رتبه {rank}</b>' if rank is not None else '<b>بدون رتبه (۰ دعوت معتبر)</b>'
+  )
   return (
       '🎲 <b>بخش قرعه‌کشی</b>\n\n'
-      '✅ برای اینکه دعوت شما معتبر حساب شود، فرد دعوت‌شده باید در کانال‌های'
-      ' ما عضو بماند و حساب تکراری/فیک نباشد.\n\n'
+      '✅ فقط کاربران جدیدی که قبلاً در ربات نبوده‌اند و در کانال‌های ما'
+      ' عضو بمانند، به‌عنوان رفرال معتبر قرعه‌کشی ثبت می‌شوند.\n\n'
       f'🔗 لینک دعوت اختصاصی قرعه‌کشی شما:\n<code>{link}</code>\n\n'
       f'👥 تعداد دعوت‌های معتبر شما: <b>{cnt} نفر</b>\n'
       f'🏅 رتبه فعلی شما: {rank_text}'
@@ -903,7 +923,7 @@ def handle_referral_account_check(chat_id, user_id, current_invites, label):
     bot.send_message(chat_id, info['claimed_msg'])
   else:
     remaining = req - current_invites
-    ref_link = f'https://t.me/{(bot.get_me()).username}?start={user_id}'
+    ref_link = f'https://t.me/{get_bot_username()}?start={user_id}'
     bot.send_message(
         chat_id,
         f'🎁 <b>{info["title"]}</b>\n\n'
@@ -985,19 +1005,24 @@ def start(message):
   is_new = user_id not in data
   u = ensure_user_struct(data, user_id, message.from_user)
 
+  if not is_new:
+    u['giveaway_existed_before'] = True
+    u['giveaway_invited_by'] = None
+
   if len(args) > 1:
     payload = args[1].strip()
     if payload.startswith('gw_'):
-      gw_inviter_id = payload[3:].strip()
-      if (
-          gw_inviter_id
-          and gw_inviter_id != user_id
-          and not gw_inviter_id.startswith('_')
-          and gw_inviter_id in data
-          and not u.get('giveaway_counted')
-          and not u.get('giveaway_invited_by')
-      ):
-        u['giveaway_invited_by'] = gw_inviter_id
+      if is_new:
+        gw_inviter_id = payload[3:].strip()
+        if (
+            gw_inviter_id
+            and gw_inviter_id != user_id
+            and not gw_inviter_id.startswith('_')
+            and gw_inviter_id in data
+            and not u.get('giveaway_counted')
+            and not u.get('giveaway_invited_by')
+        ):
+          u['giveaway_invited_by'] = gw_inviter_id
     elif is_new:
       inviter_id = payload
       if (
@@ -2060,7 +2085,7 @@ def handle(message):
           'فعلا قرعه کشی نداریم برای اطلاعات بیشتر داخل کانال عضو شین @cod_manii_yt',
       )
       return
-    bot_username = bot.get_me().username
+    bot_username = get_bot_username()
     txt = render_giveaway_user_text(data, user_id, bot_username)
     save_data(data)
     bot.send_message(
@@ -2312,7 +2337,7 @@ def handle(message):
           ' تست کنید.',
       )
     else:
-      ref_link = f'https://t.me/{(bot.get_me()).username}?start={user_id}'
+      ref_link = f'https://t.me/{get_bot_username()}?start={user_id}'
       bot.send_message(
           message.chat.id,
           f'⚠️ برای دریافت ردیم کدهای کالاف، باید حداقل ۱ نفر را دعوت کرده'
@@ -2321,7 +2346,7 @@ def handle(message):
       )
 
   elif text == '📊 لینک دعوت (رفرال)':
-    ref_link = f'https://t.me/{(bot.get_me()).username}?start={user_id}'
+    ref_link = f'https://t.me/{get_bot_username()}?start={user_id}'
     bot.send_message(
         message.chat.id,
         f'📊 وضعیت دعوت‌های شما: {current_invites} نفر\n\n🔗 لینک اختصاصی'
