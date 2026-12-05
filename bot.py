@@ -169,7 +169,7 @@ MAIN_MENU_BUTTONS = [
     '🎮 خرید سرویس گمینگ 🎮',
     '🔸️خرید اکانت شخصی🔸️',
     '🎁 اکانت‌های رایگان 🎁',
-    '🎲 چالش|قرعه کشی',
+    '🎲 چالش / قرعه‌کشی',
     '🌐 DNS اختصاصی رایگان',
     '📊 لینک دعوت (رفرال)',
     '📢 کانال تلگرام',
@@ -402,7 +402,7 @@ def render_giveaway_user_text(data: dict, user_id: str, bot_username: str):
       f'<b>رتبه {rank}</b>' if rank is not None else '<b>بدون رتبه (۰ دعوت معتبر)</b>'
   )
   return (
-      '🎲 <b>بخش قرعه‌کشی</b>\n\n'
+      '🎲 <b>بخش چالش / قرعه‌کشی</b>\n\n'
       '✅ فقط کاربران جدیدی که قبلاً در ربات نبوده‌اند و در کانال‌های ما'
       ' عضو بمانند، به‌عنوان رفرال معتبر قرعه‌کشی ثبت می‌شوند.\n\n'
       f'🔗 لینک دعوت اختصاصی قرعه‌کشی شما:\n<code>{link}</code>\n\n'
@@ -612,7 +612,7 @@ def main_menu(user_id):
   )
   markup.add(
       KeyboardButton('🎁 اکانت‌های رایگان 🎁'),
-      KeyboardButton('🎲 قرعه‌کشی'),
+      KeyboardButton('🎲 چالش / قرعه‌کشی'),
   )
   markup.add(
       KeyboardButton('🌐 DNS اختصاصی رایگان'),
@@ -2077,7 +2077,7 @@ def handle(message):
         )
       return
 
-  if text == '🎲 قرعه‌کشی':
+  if text == '🎲 چالش / قرعه‌کشی':
     if not is_giveaway_enabled(data):
       save_data(data)
       bot.send_message(
