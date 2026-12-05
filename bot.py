@@ -70,6 +70,10 @@ DEFAULT_DISCOUNT_CODES = {
     },
 }
 
+DEFAULT_GIVEAWAY_SETTINGS = {
+    'enabled': False,
+}
+
 PLANS = {
     '5gb': {
         'id': '5gb',
@@ -155,6 +159,7 @@ MAIN_MENU_BUTTONS = [
     '🎮 خرید سرویس گمینگ 🎮',
     '🔸️خرید اکانت شخصی🔸️',
     '🎁 اکانت‌های رایگان 🎁',
+    '🎲 قرعه‌کشی',
     '🌐 DNS اختصاصی رایگان',
     '📊 لینک دعوت (رفرال)',
     '📢 کانال تلگرام',
@@ -163,6 +168,7 @@ MAIN_MENU_BUTTONS = [
     '📊 اطلاعات و آمار ربات (ادمین)',
     '🛠️ مدیریت رفرال و حجم کاربران (ادمین)',
     '🎟 مدیریت کدهای تخفیف (ادمین)',
+    '🎲 مدیریت قرعه‌کشی (ادمین)',
     '📢 ارسال پیام همگانی (ادمین)',
 ]
 
@@ -179,6 +185,11 @@ def _normalize_data(raw):
       raw['_discount_codes'], dict
   ):
     raw['_discount_codes'] = json.loads(json.dumps(DEFAULT_DISCOUNT_CODES))
+  if '_giveaway_settings' not in raw or not isinstance(
+      raw['_giveaway_settings'], dict
+  ):
+    raw['_giveaway_settings'] = json.loads(json.dumps(DEFAULT_GIVEAWAY_SETTINGS))
+  raw['_giveaway_settings'].setdefault('enabled', False)
   return raw
 
 
@@ -213,16 +224,26 @@ def save_data(data):
   )
 
 
-def ensure_user_struct(data, user_id):
+def ensure_user_struct(data, user_id, user_obj=None):
   if user_id not in data or not isinstance(data[user_id], dict):
     data[user_id] = {}
   u = data[user_id]
   u.setdefault('invites', 0)
+  u.setdefault('giveaway_invites', 0)
+  u.setdefault('giveaway_invited_by', None)
+  u.setdefault('giveaway_counted', False)
   u.setdefault('waiting_for_code', False)
   u.setdefault('state', None)
   u.setdefault('draft_order', None)
   u.setdefault('pending_orders', {})
   u.setdefault('services', [])
+  if user_obj is not None:
+    u['full_name'] = getattr(user_obj, 'full_name', None) or u.get(
+        'full_name', 'کاربر'
+    )
+    u['username'] = getattr(user_obj, 'username', None) or u.get(
+        'username', ''
+    )
   return u
 
 
@@ -232,6 +253,185 @@ def format_toman(amount: int) -> str:
 
 def format_rial(amount_toman: int) -> str:
   return f'{int(amount_toman) * 10:,} ریال'
+
+
+def check_membership(user_id):
+  for channel in CHANNELS:
+    try:
+      member = bot.get_chat_member(channel, user_id)
+      if member.status not in ['member', 'administrator', 'creator']:
+        return False
+    except Exception:
+      return False
+  return True
+
+
+def is_giveaway_enabled(data: dict) -> bool:
+  return bool(data.get('_giveaway_settings', {}).get('enabled', False))
+
+
+def _is_still_in_channels(uid_int: int) -> bool:
+  return check_membership(uid_int)
+
+
+def recalculate_and_get_valid_giveaway_count(data: dict, target_uid: str) -> int:
+  """
+    تعداد رفرال‌های معتبر قرعه‌کشی یک کاربر را محاسبه می‌کند.
+    فقط کاربرانی که واقعاً در کانال‌ها عضو هستند و قبلاً شمارش شده‌اند معتبرند.
+    """
+  valid_count = 0
+  for k, v in data.items():
+    if str(k).startswith('_') or not isinstance(v, dict):
+      continue
+    if (
+        v.get('giveaway_invited_by') == str(target_uid)
+        and v.get('giveaway_counted') is True
+    ):
+      try:
+        uid_num = int(k)
+        if _is_still_in_channels(uid_num):
+          valid_count += 1
+        else:
+          v['giveaway_counted'] = False
+      except Exception:
+        valid_count += 1
+
+  user_rec = data.get(str(target_uid))
+  if isinstance(user_rec, dict):
+    user_rec['giveaway_invites'] = valid_count
+  return valid_count
+
+
+def get_giveaway_leaderboard(data: dict):
+  """
+    لیست رتبه‌بندی کاربران بر اساس رفرال معتبر قرعه‌کشی (نزولی).
+    خروجی: لیست تاپل‌های (user_id, valid_count, full_name, username)
+    """
+  entries = []
+  for k, v in data.items():
+    if str(k).startswith('_') or not isinstance(v, dict):
+      continue
+    uid_str = str(k)
+    cnt = recalculate_and_get_valid_giveaway_count(data, uid_str)
+    full_name = v.get('full_name') or f'کاربر {uid_str}'
+    username = v.get('username') or ''
+    entries.append((uid_str, cnt, full_name, username))
+
+  entries.sort(key=lambda item: (-item[1], item[0]))
+  return entries
+
+
+def get_user_giveaway_rank(data: dict, user_id: str):
+  """
+    رتبه کاربر (از ۱ به بالا) و تعداد رفرال معتبر او را برمی‌گرداند.
+    """
+  leaderboard = get_giveaway_leaderboard(data)
+  user_cnt = recalculate_and_get_valid_giveaway_count(data, user_id)
+  if user_cnt <= 0:
+    return None, 0
+
+  rank = 1
+  for uid_str, cnt, _, _ in leaderboard:
+    if uid_str == str(user_id):
+      return rank, user_cnt
+    if cnt > user_cnt:
+      rank += 1
+  return rank, user_cnt
+
+
+def process_pending_giveaway_referral(data: dict, invited_user_id: str):
+  """
+    وقتی کاربر دعوت‌شده عضو کانال‌ها شد، رفرال را برای دعوت‌کننده ثبت می‌کند.
+    """
+  invited_u = ensure_user_struct(data, invited_user_id)
+  inviter_id = invited_u.get('giveaway_invited_by')
+  if not inviter_id or invited_u.get('giveaway_counted'):
+    return False
+
+  if str(inviter_id) == str(invited_user_id):
+    invited_u['giveaway_invited_by'] = None
+    return False
+
+  if str(inviter_id) not in data or str(inviter_id).startswith('_'):
+    invited_u['giveaway_invited_by'] = None
+    return False
+
+  try:
+    if not _is_still_in_channels(int(invited_user_id)):
+      return False
+  except Exception:
+    return False
+
+  inviter_u = ensure_user_struct(data, str(inviter_id))
+  invited_u['giveaway_counted'] = True
+  new_total = recalculate_and_get_valid_giveaway_count(data, str(inviter_id))
+
+  try:
+    bot.send_message(
+        int(inviter_id),
+        '🎉 یک نفر با لینک قرعه‌کشی شما وارد شد و عضو کانال‌ها شد!\n\n'
+        f'🏅 تعداد رفرال معتبر قرعه‌کشی شما: <b>{new_total} نفر</b>',
+    )
+  except Exception:
+    pass
+  return True
+
+
+def render_giveaway_user_text(data: dict, user_id: str, bot_username: str):
+  link = f'https://t.me/{bot_username}?start=gw_{user_id}'
+  rank, cnt = get_user_giveaway_rank(data, user_id)
+  rank_text = f'<b>رتبه {rank}</b>' if rank is not None else '<b>بدون رتبه (۰ دعوت معتبر)</b>'
+  return (
+      '🎲 <b>بخش قرعه‌کشی</b>\n\n'
+      '✅ برای اینکه دعوت شما معتبر حساب شود، فرد دعوت‌شده باید در کانال‌های'
+      ' ما عضو بماند و حساب تکراری/فیک نباشد.\n\n'
+      f'🔗 لینک دعوت اختصاصی قرعه‌کشی شما:\n<code>{link}</code>\n\n'
+      f'👥 تعداد دعوت‌های معتبر شما: <b>{cnt} نفر</b>\n'
+      f'🏅 رتبه فعلی شما: {rank_text}'
+  )
+
+
+def render_giveaway_top10_text(data: dict):
+  leaderboard = get_giveaway_leaderboard(data)
+  top10 = [item for item in leaderboard if item[1] > 0][:10]
+  if not top10:
+    return '🏆 <b>۱۰ نفر برتر قرعه‌کشی</b>\n\nهنوز هیچ رفرال معتبری ثبت نشده است.'
+
+  medals = ['🥇', '🥈', '🥉']
+  lines = ['🏆 <b>۱۰ نفر برتر قرعه‌کشی (بیشترین عضو معتبر)</b>\n']
+  for idx, (uid_str, cnt, full_name, username) in enumerate(top10, start=1):
+    badge = medals[idx - 1] if idx <= 3 else f'<b>{idx}.</b>'
+    uname_part = f' (@{username})' if username else ''
+    lines.append(
+        f'{badge} <b>{full_name}</b>{uname_part} | <code>{uid_str}</code> —'
+        f' <b>{cnt} عضو</b>'
+    )
+  return '\n'.join(lines)
+
+
+def giveaway_user_markup():
+  markup = InlineKeyboardMarkup(row_width=1)
+  markup.add(
+      InlineKeyboardButton('🏅 رتبه من', callback_data='gw_my_rank'),
+      InlineKeyboardButton('🔙 بازگشت به منوی اصلی', callback_data='back_main'),
+  )
+  return markup
+
+
+def admin_giveaway_markup(data: dict):
+  enabled = is_giveaway_enabled(data)
+  status_btn_text = (
+      '🔴 خاموش کردن قرعه‌کشی' if enabled else '🟢 روشن کردن قرعه‌کشی'
+  )
+  markup = InlineKeyboardMarkup(row_width=1)
+  markup.add(
+      InlineKeyboardButton(status_btn_text, callback_data='adm_gw_toggle'),
+      InlineKeyboardButton(
+          '🏆 ۱۰ نفر برتر قرعه‌کشی', callback_data='adm_gw_top10'
+      ),
+      InlineKeyboardButton('🔙 بستن پنل قرعه‌کشی', callback_data='back_main'),
+  )
+  return markup
 
 
 def validate_discount_code(codes_dict: dict, code_str: str):
@@ -366,17 +566,6 @@ def generate_random_config_name():
   return f'awg_gaming_{suffix}'
 
 
-def check_membership(user_id):
-  for channel in CHANNELS:
-    try:
-      member = bot.get_chat_member(channel, user_id)
-      if member.status not in ['member', 'administrator', 'creator']:
-        return False
-    except Exception:
-      return False
-  return True
-
-
 def not_joined_markup():
   markup = InlineKeyboardMarkup()
   markup.add(
@@ -403,6 +592,7 @@ def main_menu(user_id):
   )
   markup.add(
       KeyboardButton('🎁 اکانت‌های رایگان 🎁'),
+      KeyboardButton('🎲 قرعه‌کشی'),
   )
   markup.add(
       KeyboardButton('🌐 DNS اختصاصی رایگان'),
@@ -422,6 +612,9 @@ def main_menu(user_id):
     )
     markup.add(
         KeyboardButton('🎟 مدیریت کدهای تخفیف (ادمین)'),
+        KeyboardButton('🎲 مدیریت قرعه‌کشی (ادمین)'),
+    )
+    markup.add(
         KeyboardButton('📢 ارسال پیام همگانی (ادمین)'),
     )
   return markup
@@ -790,30 +983,42 @@ def start(message):
 
   data = load_data()
   is_new = user_id not in data
-  u = ensure_user_struct(data, user_id)
+  u = ensure_user_struct(data, user_id, message.from_user)
 
-  if is_new and len(args) > 1:
-    inviter_id = args[1]
-    if (
-        inviter_id != user_id
-        and inviter_id in data
-        and not inviter_id.startswith('_')
-    ):
-      inviter_u = ensure_user_struct(data, inviter_id)
-      inviter_u['invites'] += 1
-      current_invites_inviter = inviter_u['invites']
-      try:
-        bot.send_message(
-            inviter_id,
-            '🎉 یک نفر با لینک دعوت شما وارد ربات شد!\n\n'
-            f'👥 تعداد کل دعوت‌های شما: {current_invites_inviter} نفر',
-        )
-      except Exception:
-        pass
-
-  save_data(data)
+  if len(args) > 1:
+    payload = args[1].strip()
+    if payload.startswith('gw_'):
+      gw_inviter_id = payload[3:].strip()
+      if (
+          gw_inviter_id
+          and gw_inviter_id != user_id
+          and not gw_inviter_id.startswith('_')
+          and gw_inviter_id in data
+          and not u.get('giveaway_counted')
+          and not u.get('giveaway_invited_by')
+      ):
+        u['giveaway_invited_by'] = gw_inviter_id
+    elif is_new:
+      inviter_id = payload
+      if (
+          inviter_id != user_id
+          and inviter_id in data
+          and not inviter_id.startswith('_')
+      ):
+        inviter_u = ensure_user_struct(data, inviter_id)
+        inviter_u['invites'] += 1
+        current_invites_inviter = inviter_u['invites']
+        try:
+          bot.send_message(
+              inviter_id,
+              '🎉 یک نفر با لینک دعوت شما وارد ربات شد!\n\n'
+              f'👥 تعداد کل دعوت‌های شما: {current_invites_inviter} نفر',
+          )
+        except Exception:
+          pass
 
   if not check_membership(numeric_user_id):
+    save_data(data)
     bot.send_message(
         message.chat.id,
         '⚠️ برای استفاده از ربات، ابتدا باید در کانال‌های ما عضو شوید!\n\n'
@@ -821,6 +1026,9 @@ def start(message):
         reply_markup=not_joined_markup(),
     )
     return
+
+  process_pending_giveaway_referral(data, user_id)
+  save_data(data)
 
   bot.send_message(
       message.chat.id,
@@ -832,7 +1040,13 @@ def start(message):
 @bot.callback_query_handler(func=lambda call: call.data == 'check_join')
 def callback_check_join(call):
   user_id = call.from_user.id
+  user_id_str = str(user_id)
   if check_membership(user_id):
+    data = load_data()
+    ensure_user_struct(data, user_id_str, call.from_user)
+    process_pending_giveaway_referral(data, user_id_str)
+    save_data(data)
+
     bot.answer_callback_query(
         call.id, '✅ تایید شد! حالا می‌تونید از ربات استفاده کنید.'
     )
@@ -859,8 +1073,81 @@ def handle_callbacks(call):
   cb_data = call.data
 
   data = load_data()
-  u = ensure_user_struct(data, user_id)
+  u = ensure_user_struct(data, user_id, call.from_user)
   codes_dict = data['_discount_codes']
+
+  if cb_data == 'gw_my_rank':
+    if not is_giveaway_enabled(data):
+      save_data(data)
+      bot.answer_callback_query(
+          call.id, 'فعلا قرعه کشی نداریم', show_alert=True
+      )
+      return
+    rank, cnt = get_user_giveaway_rank(data, user_id)
+    save_data(data)
+    if rank is not None:
+      bot.answer_callback_query(
+          call.id,
+          f'🏅 رتبه شما: {rank} | تعداد دعوت معتبر: {cnt} نفر',
+          show_alert=True,
+      )
+      bot.send_message(
+          chat_id,
+          f'🏅 <b>وضعیت شما در قرعه‌کشی</b>\n\n'
+          f'• رتبه فعلی شما: <b>نفر {rank}</b>\n'
+          f'• تعداد رفرال معتبر شما: <b>{cnt} نفر</b>',
+      )
+    else:
+      bot.answer_callback_query(
+          call.id,
+          'هنوز رفرال معتبری در قرعه‌کشی ثبت نکرده‌اید.',
+          show_alert=True,
+      )
+      bot.send_message(
+          chat_id,
+          '🏅 <b>وضعیت شما در قرعه‌کشی</b>\n\n'
+          'شما هنوز هیچ رفرال معتبری ثبت نکرده‌اید و در جدول رتبه قرار'
+          ' نگرفته‌اید.',
+      )
+    return
+
+  if cb_data == 'adm_gw_toggle':
+    if numeric_user_id != ADMIN_ID:
+      bot.answer_callback_query(call.id, '❌ دسترسی ندارید.', show_alert=True)
+      return
+    current_state = is_giveaway_enabled(data)
+    data['_giveaway_settings']['enabled'] = not current_state
+    save_data(data)
+    new_state = is_giveaway_enabled(data)
+    state_label = '🟢 روشن' if new_state else '🔴 خاموش'
+    try:
+      bot.edit_message_text(
+          f'🎲 <b>پنل مدیریت قرعه‌کشی</b>\n\nوضعیت فعلی: <b>{state_label}</b>',
+          chat_id,
+          call.message.message_id,
+          reply_markup=admin_giveaway_markup(data),
+      )
+    except Exception:
+      bot.send_message(
+          chat_id,
+          f'🎲 <b>پنل مدیریت قرعه‌کشی</b>\n\nوضعیت فعلی: <b>{state_label}</b>',
+          reply_markup=admin_giveaway_markup(data),
+      )
+    bot.answer_callback_query(
+        call.id,
+        '🟢 قرعه‌کشی روشن شد.' if new_state else '🔴 قرعه‌کشی خاموش شد.',
+    )
+    return
+
+  if cb_data == 'adm_gw_top10':
+    if numeric_user_id != ADMIN_ID:
+      bot.answer_callback_query(call.id, '❌ دسترسی ندارید.', show_alert=True)
+      return
+    text_top10 = render_giveaway_top10_text(data)
+    save_data(data)
+    bot.send_message(chat_id, text_top10)
+    bot.answer_callback_query(call.id)
+    return
 
   if cb_data == 'back_main':
     u['state'] = None
@@ -1331,7 +1618,7 @@ def handle_media(message):
   numeric_user_id = message.from_user.id
   user_id = str(numeric_user_id)
   data = load_data()
-  u = ensure_user_struct(data, user_id)
+  u = ensure_user_struct(data, user_id, message.from_user)
 
   state = u.get('state') or ''
 
@@ -1477,10 +1764,11 @@ def handle(message):
   text = message.text or ''
 
   data = load_data()
-  u = ensure_user_struct(data, user_id)
+  u = ensure_user_struct(data, user_id, message.from_user)
   codes_dict = data['_discount_codes']
 
   if not check_membership(numeric_user_id):
+    save_data(data)
     bot.send_message(
         message.chat.id,
         '⚠️ برای استفاده از ربات، ابتدا باید در کانال‌های ما عضو شوید!',
@@ -1488,6 +1776,7 @@ def handle(message):
     )
     return
 
+  process_pending_giveaway_referral(data, user_id)
   current_invites = u.get('invites', 0)
 
   state = u.get('state') or ''
@@ -1763,7 +2052,36 @@ def handle(message):
         )
       return
 
-  if text == '🎮 خرید سرویس گمینگ 🎮':
+  if text == '🎲 قرعه‌کشی':
+    if not is_giveaway_enabled(data):
+      save_data(data)
+      bot.send_message(
+          message.chat.id,
+          'فعلا قرعه کشی نداریم برای اطلاعات بیشتر داخل کانال عضو شین @cod_manii_yt',
+      )
+      return
+    bot_username = bot.get_me().username
+    txt = render_giveaway_user_text(data, user_id, bot_username)
+    save_data(data)
+    bot.send_message(
+        message.chat.id,
+        txt,
+        reply_markup=giveaway_user_markup(),
+    )
+
+  elif text == '🎲 مدیریت قرعه‌کشی (ادمین)':
+    if numeric_user_id == ADMIN_ID:
+      state_label = '🟢 روشن' if is_giveaway_enabled(data) else '🔴 خاموش'
+      save_data(data)
+      bot.send_message(
+          message.chat.id,
+          f'🎲 <b>پنل مدیریت قرعه‌کشی</b>\n\nوضعیت فعلی: <b>{state_label}</b>',
+          reply_markup=admin_giveaway_markup(data),
+      )
+    else:
+      bot.send_message(message.chat.id, '❌ شما به این بخش دسترسی ندارید.')
+
+  elif text == '🎮 خرید سرویس گمینگ 🎮':
     bot.send_message(
         message.chat.id,
         render_gaming_intro_text(),
